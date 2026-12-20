@@ -1,6 +1,6 @@
 // Fixed, public publisher endpoints only. No authenticated scraping or arbitrary HTML discovery.
 // Dates are preserved at the precision of the original source, never the fetch time.
-import {canonical,plain,istDay,dateOnly,pibPhotoUrl} from './core.ts';
+import {canonical,plain,istDay,dateOnly,pibPhotoUrl,nasaPhotoUrl,normalize,classify,governanceHeadline} from './core.ts';
 export const PMO_LIST='https://www.pmindia.gov.in/te/%E0%B0%A4%E0%B0%BE%E0%B0%9C%E0%B0%BE-%E0%B0%B8%E2%80%8C%E0%B0%AE%E0%B0%BE%E0%B0%9A%E0%B0%BE%E0%B0%B0%E0%B0%82/';
 export const PMO_HOME='https://www.pmindia.gov.in/te/';
 export const PIB_EN_LIST='https://www.pib.gov.in/allRel.aspx?lang=1&reg=1';
@@ -10,6 +10,7 @@ export const PIB_AP_EN='https://www.pib.gov.in/allRel.aspx?lang=1&reg=45';
 export const PIB_TS_EN='https://www.pib.gov.in/allRel.aspx?lang=1&reg=5';
 export const PIB_NATIONAL='https://www.pib.gov.in/allRel.aspx?lang=1&reg=48';
 export const pibLists=[PIB_EN_LIST,PIB_TE_LIST,PIB_AP_TE,PIB_AP_EN,PIB_TS_EN,PIB_NATIONAL];
+export function pibArchive(list:string){const u=new URL(list);return 'https://www.pib.gov.in/AllRelease.aspx?lang='+u.searchParams.get('lang')+'&reg='+u.searchParams.get('reg')}
 export function pibHome(list:string){const u=new URL(list);return 'https://www.pib.gov.in/index.aspx?reg='+u.searchParams.get('reg')+'&lang='+u.searchParams.get('lang')}
 const PIB_POLICY='https://www.pib.gov.in/ContentPage.aspx?lang=2&menuid=19&reg=48';
 const PMO_POLICY='https://www.pmindia.gov.in/en/website-policies/';
@@ -28,7 +29,7 @@ export const regionalSources=[
 ] as const;
 // Recovery URLs verified against public PIB releases; fetch and validate from publisher, never seed content or dates.
 export function recentRegionalRecovery(list:string){
- const ids:Record<string,string[]>={[PIB_AP_TE]:['2351218','2350684'],[PIB_TE_LIST]:['2350937','2350333'],[PIB_AP_EN]:['2350987','2350680']};
+ const ids:Record<string,string[]>={[PIB_AP_TE]:['2351218','2350684'],[PIB_TE_LIST]:['2351190','2350088','2350937','2350333'],[PIB_AP_EN]:['2350987','2350680']};
  const u=new URL(list);return (ids[list]||[]).map(id=>canonical('https://www.pib.gov.in/PressReleasePage.aspx?PRID='+id+'&lang='+u.searchParams.get('lang')+'&reg='+u.searchParams.get('reg')))
 }
 export type OfficialItem={url:string;headline:string;description:string;published:string|null};
@@ -70,7 +71,7 @@ export function parsePmoLatest(html:string,now=Date.now()):OfficialItem[]{
 export function pibListUrls(html:string,listUrl:string){
  const list=new URL(listUrl),result:string[]=[];
  for(const a of html.matchAll(/<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>[\s\S]*?<\/a\s*>/gi)){
-  const u=resolveSameHost(a[1],listUrl,'pib.gov.in');if(!u||!/^\/PressRelease(?:Detail|Page)\.aspx$/i.test(u.pathname))continue;
+  const u=resolveSameHost(a[1],listUrl,'pib.gov.in');if(!u||!/^\/PressRel(?:ease|ese)(?:Detail|Page)\.aspx$/i.test(u.pathname))continue;
   const id=u.searchParams.get('PRID')||u.searchParams.get('prid');
   if(!id||!/^\d{4,10}$/.test(id))continue;
   // Detail is a wrapper around the publisher's public PressReleasePage for the same ID.
@@ -78,6 +79,29 @@ export function pibListUrls(html:string,listUrl:string){
   page.searchParams.set('lang',list.searchParams.get('lang')||'1');page.searchParams.set('reg',list.searchParams.get('reg')||'1');
   const url=canonical(page.href);if(url&&!result.includes(url))result.push(url);
   if(result.length>=25)break;
+ }
+ return result;
+}
+// Monthly archives are grouped by ministry, not global date. Read only nearby publisher-dated
+// release anchors from the past week and reserve early slots for missing regional/sports/governance coverage.
+export function pibArchiveUrls(html:string,listUrl:string,now=Date.now()){
+ const anchors=[...html.matchAll(/<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a\s*>/gi)];
+ const min=istDay(now-6*86400000),max=istDay(now),seen=new Set<string>(),buckets:Record<string,{url:string;day:string}[]>={regional:[],sports:[],politics:[],other:[]};
+ for(let n=0;n<anchors.length;n++){
+  const a=anchors[n],u=resolveSameHost(a[1],listUrl,'pib.gov.in');
+  if(!u||!/^\/PressRel(?:ease|ese)(?:Detail|Page)\.aspx$/i.test(u.pathname))continue;
+  const start=a.index!+a[0].length,tail=html.slice(start,Math.min(start+1000,anchors[n+1]?.index??html.length));
+  const dated=/Posted\s+on\s*:\s*(\d{1,2})\s+([A-Za-z]{3,9}),?\s+(\d{4})/i.exec(htmlText(a[2]+' '+tail));
+  if(!dated)continue;
+  const day=dayFromParts(dated[1],dated[2],dated[3]);if(!day||day<min||day>max)continue;
+  const url=pibListUrls(a[0],listUrl)[0];if(!url||seen.has(url))continue;seen.add(url);
+  const headline=htmlText(a[2]),cat=classify(headline,'','national').category;
+  const bucket=cat.startsWith('andhra-pradesh')||cat.startsWith('telangana')?'regional':cat==='sports'?'sports':governanceHeadline(headline)?'politics':'other';
+  buckets[bucket].push({url,day});
+ }
+ for(const bucket of Object.values(buckets))bucket.sort((a,b)=>b.day.localeCompare(a.day));
+ const result:string[]=[];while(result.length<48&&Object.values(buckets).some(g=>g.length)){
+  for(const key of ['regional','sports','politics','other']){const entry=buckets[key].shift();if(entry)result.push(entry.url);if(result.length>=48)break}
  }
  return result;
 }
@@ -116,4 +140,33 @@ export function parsePibPhoto(html:string){
   const url=pibPhotoUrl(htmlText(src[1]));if(url)return url;
  }
  return '';
+}
+
+export function pibEnglishSibling(html:string,origin:string){
+ for(const a of html.matchAll(/<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a\s*>/gi)){
+  if(htmlText(a[2]).toLowerCase()!=='english')continue;
+  const u=resolveSameHost(a[1],origin,'pib.gov.in');if(!u||u.pathname!=='/PressReleasePage.aspx')continue;
+  const id=u.searchParams.get('PRID');if(id&&/^\d{4,10}$/.test(id))return canonical('https://www.pib.gov.in/PressReleasePage.aspx?PRID='+id+'&lang=1&reg=48');
+ }return '';
+}
+export function pibLinksBack(html:string,original:string){
+ const id=new URL(original).searchParams.get('PRID');
+ for(const a of html.matchAll(/<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a\s*>/gi)){
+  if(!/^(?:telugu(?:_vw)?|తెలుగు)$/i.test(htmlText(a[2])))continue;
+  const u=resolveSameHost(a[1],original,'pib.gov.in');if(u&&u.pathname==='/PressReleasePage.aspx'&&u.searchParams.get('PRID')===id)return true;
+ }return false;
+}
+// NASA editorial media: exact source title and an explicit NASA-only figure credit.
+// Never use APOD or graphics credited to third parties, nor a generic social preview.
+export function parseNasaPhoto(html:string,headline:string){
+ const h=/<h1\b[^>]*>([\s\S]*?)<\/h1\s*>/i.exec(html);
+ if(!h||normalize(htmlText(h[1]))!==normalize(headline))return '';
+ const body=html.slice(h.index!+h[0].length).split(/<footer\b/i)[0];
+ for(const f of body.matchAll(/<figure\b[^>]*>([\s\S]*?)<\/figure\s*>/gi)){
+  const cap=/<figcaption\b[^>]*>([\s\S]*?)<\/figcaption\s*>/i.exec(f[1]);if(!cap)continue;
+  const credit=htmlText(cap[1]);
+  if(!/(?:^|[.!?]\s+|\b)(?:image|photo|illustration)?\s*credit\s*:\s*NASA\s*\.?$/i.test(credit)||/copyright|courtesy|all rights reserved|third.party/i.test(credit))continue;
+  const img=/<img\b[^>]*\ssrc\s*=\s*["']([^"']+)["']/i.exec(f[1]);if(!img)continue;
+  const url=nasaPhotoUrl(htmlText(img[1]));if(url)return url;
+ }return '';
 }
