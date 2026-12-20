@@ -23,3 +23,27 @@
 @keyframes sdso-source-scroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 @media(prefers-reduced-motion:reduce){.source-ribbon-track{animation:none}.source-ribbon-repeat,.source-ribbon-pause,.source-ribbon>label{display:none}}
 @media(max-width:600px){.source-ribbon{gap:5px;padding:4px}.source-ribbon-label{font-size:11px;padding:6px}.source-ribbon-item{font-size:12px}}
+
+
+/* Real source headlines without invented or unrelated photography. */
+.source-card-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.source-group-note{color:var(--muted);font-size:12px;margin:8px 0 12px}
+.source-card{display:flex;flex-direction:column;align-items:flex-start;min-width:0;gap:10px;padding:16px;border:1px solid var(--line);border-top:3px solid var(--red);border-radius:6px;background:#fff;box-shadow:0 2px 7px #14273b08;overflow-wrap:anywhere}
+.source-card:hover{box-shadow:0 5px 16px #14273b14}
+.source-card-label{font-size:11px;font-weight:800;color:var(--red)}
+.source-card h3{font-family:"Noto Serif Telugu","Noto Sans Telugu",system-ui,serif;font-size:16px;line-height:1.48;flex:1}
+.source-card-credit{font-size:11px;color:var(--muted);line-height:1.6}
+.source-card-credit a{text-decoration:underline}
+.source-card-open{font-size:12px;color:var(--red);font-weight:700;margin-top:auto}
+.source-card-feature{background:linear-gradient(135deg,#f1f3f6,#fff);padding:28px;min-height:220px}
+.source-card-feature h3{font-size:clamp(21px,2.4vw,30px)}
+.text-news-card{padding:14px;border-top:3px solid var(--red);background:#fff}
+.text-news-card .card-copy{padding:0}
+.text-news-card.feature{padding:26px 22px;background:#f7f8f9}
+.text-news-card.small{border-top:0;padding:12px 0}
+.category-directory{border:1px solid var(--line);padding:17px;border-radius:7px}
+.category-directory .muted{margin-top:10px}
+.category-directory .edition-links a{font-weight:700}
+.listing .source-card-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:800px){.listing .source-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.source-card-grid,.listing .source-card-grid{grid-template-columns:1fr}.source-card-feature{min-height:0;padding:20px}}
