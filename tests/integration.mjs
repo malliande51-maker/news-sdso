@@ -16,7 +16,7 @@ const DB={prepare:q=>new Statement(q),batch:async stmts=>Promise.all(stmts.map(s
 const env={DB,ASSETS:{fetch:async()=>new Response('asset')},SITE_URL:'https://news.sdso.in',SITE_NAME:'News SDSO'};
 const pending=[];const ctx={waitUntil:p=>pending.push(p)};
 const request=async(path,options={})=>worker.fetch(new Request('https://news.sdso.in'+path,options),env,ctx);
-const check=async(path,code,contains)=>{const r=await request(path);const text=await r.text();assert.equal(r.status,code,path+': '+text.slice(0,300));if(contains)assert.ok(text.includes(contains),path+' missing '+contains);if(code===200&&text.includes('<html'))for(const a of text.matchAll(/<a\s[^>]*>/g)){assert.ok(a[0].includes('target="_blank"'),path+' anchor missing new tab');assert.ok(a[0].includes('rel="noopener noreferrer"'),path+' anchor missing safe rel')}return text};
+const check=async(path,code,contains)=>{const r=await request(path);const text=await r.text();assert.equal(r.status,code,path+': '+text.slice(0,300));if(contains)assert.ok(text.includes(contains),path+' missing '+contains);if(code===200&&text.includes('<html'))for(const a of text.matchAll(/<a\s[^>]*>/g)){assert.ok(a[0].includes('target="_self"'),path+' anchor missing same-tab navigation');assert.ok(a[0].includes('rel="noopener noreferrer"'),path+' anchor missing safe rel')}return text};
 const post=(path,data,cookie)=>request(path,{method:'POST',headers:{Origin:'https://news.sdso.in',...(cookie?{Cookie:cookie}:{})},body:new URLSearchParams(data)});
 const preview=await check('/',200,'News SDSO'); if(process.env.PREVIEW)writeFileSync('public/.preview.html',preview.replaceAll('href="/fonts/','href="fonts/').replaceAll('href="/styles.css','href="styles.css').replaceAll('src="/client.js','src="client.js'));await check('/andhra-pradesh/',200,'noindex');await check('/andhra-pradesh/visakhapatnam/',200,'విశాఖపట్నం');await check('/contact-us/',200,'సందేశం');await check('/search/?q=test',200,'noindex');await check('/does-not-exist/',404,'404');await check('/robots.txt',200,'/news-sitemap.xml');await check('/sitemap.xml',200,'urlset');await check('/feed.xml',200,'<rss');await check('/ads.txt',200,'not configured');await check('/admin/dashboard',303);
 for(const cat of sql.prepare('SELECT slug FROM categories').all())await check('/'+cat.slug+'/',200);
@@ -38,7 +38,7 @@ await check('/',200,'DEMO test article');
 sql.prepare("UPDATE rss_sources SET mode='links',name='Factly Telugu' WHERE enabled=1").run();
 const linkPage=await check('/',200,'తాజా లింకులు');
 assert.ok(linkPage.includes('DEMO తెలుగు వార్తా సమాచారం')&&linkPage.includes('CC BY 4.0'));
-assert.ok(linkPage.includes('href="https://example.org/feed-item" target="_blank" rel="noopener noreferrer"'));
+assert.ok(linkPage.includes('href="https://example.org/feed-item" target="_self" rel="noopener noreferrer"'));
 assert.ok(!(await check('/news-sitemap.xml',200)).includes('feed-item'));
 const incomingId=sql.prepare('SELECT id FROM incoming LIMIT 1').get().id;
 sql.prepare("UPDATE incoming SET category='health' WHERE id=?").run(incomingId);
@@ -130,8 +130,8 @@ const escapedUrl=googleUrl.replaceAll('&','&amp;');
 const escapedOriginal=before.original_url.replaceAll('&','&amp;');
 for(const path of ['/','/andhra-pradesh/','/latest-news/']){
  const html=await check(path,200,'ఆంధ్రప్రదేశ్ అధికారిక ప్రకటన');
- assert.ok(html.includes('href="'+escapedUrl+'" target="_blank" rel="noopener noreferrer"'),path+' needs translated destination');
- assert.ok(html.includes('href="'+escapedOriginal+'" target="_blank" rel="noopener noreferrer">అసలు ఆంగ్ల వార్త'),path+' needs original fallback');
+ assert.ok(html.includes('href="'+escapedUrl+'" target="_self" rel="noopener noreferrer"'),path+' needs translated destination');
+ assert.ok(html.includes('href="'+escapedOriginal+'" target="_self" rel="noopener noreferrer">అసలు ఆంగ్ల వార్త'),path+' needs original fallback');
 }
 const native=await check('/telangana/',200,'DEMO తెలంగాణ సమాచారం');
 assert.ok(native.includes('href="https://www.pmindia.gov.in/te/news_updates/demo-telangana/"'));
@@ -169,3 +169,31 @@ const regionalHeadline='DEMO విశాఖపట్నంలో డిజి�
 sql.prepare("INSERT INTO incoming(source_id,original_url,normalized_title,headline,description,original_published,retrieved_at,category,confidence) VALUES(?,?,?,?,?,?,?,?,?)").run(apSource,'https://www.pib.gov.in/PressReleasePage.aspx?PRID=8765432',regionalHeadline,regionalHeadline,'',now,now,'andhra-pradesh/visakhapatnam',.8);
 for(const path of ['/','/andhra-pradesh/','/andhra-pradesh/visakhapatnam/','/technology/','/business/'])await check(path,200,regionalHeadline);
 console.log('PASS: regional source pack and multi-category Telugu news routing.');
+
+// Exercise the monthly archive adapter end-to-end with local test fixtures only.
+const teSource=sql.prepare("SELECT id FROM rss_sources WHERE url='https://www.pib.gov.in/allRel.aspx?lang=16&reg=5'").get().id;
+sql.prepare("UPDATE rss_sources SET enabled=0").run();
+sql.prepare("UPDATE rss_sources SET enabled=1,mode='links',next_attempt=NULL,last_attempt=NULL,name=? WHERE id=?").run('PIB Telugu - అధికారిక ప్రకటనలు',teSource);
+const regionalSource=sql.prepare("SELECT id FROM rss_sources WHERE url='https://www.pib.gov.in/allRel.aspx?lang=46&reg=45'").get().id;
+sql.prepare("UPDATE rss_sources SET enabled=1,mode='links',next_attempt=NULL,last_attempt=NULL,name=? WHERE id=?").run('PIB Telugu - విజయవాడ',regionalSource);
+const archiveTime=new Date(Date.now()-48*3600000);
+const archiveDay=new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}).format(archiveTime);
+const stampParts=new Intl.DateTimeFormat('en-US',{day:'2-digit',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true,timeZone:'Asia/Kolkata'}).formatToParts(archiveTime);
+const f=type=>stampParts.find(x=>x.type===type).value;
+const titles={'9876541':'DEMO తెలంగాణ హైదరాబాద్ క్రీడా పోటీలు','9876542':'DEMO రాష్ట్రపతి తెలంగాణ పర్యటన','9876543':'DEMO ఆంధ్రప్రదేశ్ హరిత పరిశ్రమల సమాచారం'};
+const archiveLink=(id)=>'<li><a href="/PressReleseDetail.aspx?PRID='+id+'">'+titles[id]+'</a><span>Posted on: '+archiveDay+'</span></li>';
+globalThis.fetch=async(url)=>{
+ const u=new URL(String(url));
+ if(u.pathname==='/allRel.aspx')return new Response('<html>no new releases today</html>');
+ if(u.pathname==='/AllRelease.aspx')return new Response('<ul>'+((u.searchParams.get('reg')==='45')?archiveLink('9876543'):archiveLink('9876541')+archiveLink('9876542'))+'</ul>');
+ if(u.pathname==='/PressReleasePage.aspx'&&titles[u.searchParams.get('PRID')])return new Response('<h1 id="Titleh2">'+titles[u.searchParams.get('PRID')]+'</h1><div>నాడు పోస్టు చేయడమైనది: '+f('day')+' '+f('month')+' '+f('year')+' '+f('hour')+':'+f('minute')+f('dayPeriod')+' by PIB Hyderabad</div><div id="pibReleaseBody"><img src="'+testPhoto+'" style="width:600px;height:400px"></div>');
+ throw Error('Unmocked archive request');
+};
+await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));globalThis.fetch=oldFetch;
+await check('/sports/',200,titles['9876541']);
+await check('/telangana/',200,titles['9876541']);
+await check('/politics/',200,titles['9876542']);
+await check('/andhra-pradesh/',200,titles['9876543']);
+assert.ok(!(await check('/latest-news/',200)).includes(titles['9876541']));
+assert.ok((await check('/sports/',200)).includes('src="'+testPhoto+'"'));
+console.log('PASS: actual archive discovery, same-window routing, regional sports, official governance, source photos and freshness.');
