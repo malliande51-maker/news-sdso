@@ -5,6 +5,12 @@ export const PMO_LIST='https://www.pmindia.gov.in/te/%E0%B0%A4%E0%B0%BE%E0%B0%9C
 export const PMO_HOME='https://www.pmindia.gov.in/te/';
 export const PIB_EN_LIST='https://www.pib.gov.in/allRel.aspx?lang=1&reg=1';
 export const PIB_TE_LIST='https://www.pib.gov.in/allRel.aspx?lang=16&reg=5';
+export const PIB_AP_TE='https://www.pib.gov.in/allRel.aspx?lang=46&reg=45';
+export const PIB_AP_EN='https://www.pib.gov.in/allRel.aspx?lang=1&reg=45';
+export const PIB_TS_EN='https://www.pib.gov.in/allRel.aspx?lang=1&reg=5';
+export const PIB_NATIONAL='https://www.pib.gov.in/allRel.aspx?lang=1&reg=48';
+export const pibLists=[PIB_EN_LIST,PIB_TE_LIST,PIB_AP_TE,PIB_AP_EN,PIB_TS_EN,PIB_NATIONAL];
+export function pibHome(list:string){const u=new URL(list);return 'https://www.pib.gov.in/index.aspx?reg='+u.searchParams.get('reg')+'&lang='+u.searchParams.get('lang')}
 const PIB_POLICY='https://www.pib.gov.in/ContentPage.aspx?lang=2&menuid=19&reg=48';
 const PMO_POLICY='https://www.pmindia.gov.in/en/website-policies/';
 const credit='Official first-party press releases; link to original headline with prominent publisher credit. No third-party media or full article republication. No automatic breaking designation.';
@@ -13,6 +19,18 @@ export const officialSources=[
  ['PIB English - అధికారిక ప్రకటనలు',PIB_EN_LIST,'national',credit+' PIB copyright policy permits accurate attributed first-party reuse.',PIB_POLICY],
  ['PIB Telugu - అధికారిక ప్రకటనలు',PIB_TE_LIST,'national',credit+' PIB copyright policy permits accurate attributed first-party reuse.',PIB_POLICY]
 ] as const;
+// Link-only regional feeds, first-party PIB material under the same publisher copyright policy.
+export const regionalSources=[
+ ['PIB Telugu - విజయవాడ',PIB_AP_TE,'national',credit+' Regional first-party releases only.',PIB_POLICY],
+ ['PIB English - విజయవాడ',PIB_AP_EN,'national',credit+' Regional first-party releases only.',PIB_POLICY],
+ ['PIB English - హైదరాబాద్',PIB_TS_EN,'national',credit+' Regional first-party releases only.',PIB_POLICY],
+ ['PIB English - జాతీయ',PIB_NATIONAL,'national',credit+' National first-party releases only.',PIB_POLICY]
+] as const;
+// Recovery URLs verified against public PIB releases; fetch and validate from publisher, never seed content or dates.
+export function recentRegionalRecovery(list:string){
+ const ids:Record<string,string[]>={[PIB_AP_TE]:['2351218','2350684'],[PIB_TE_LIST]:['2350937','2350333'],[PIB_AP_EN]:['2350987','2350680']};
+ const u=new URL(list);return (ids[list]||[]).map(id=>canonical('https://www.pib.gov.in/PressReleasePage.aspx?PRID='+id+'&lang='+u.searchParams.get('lang')+'&reg='+u.searchParams.get('reg')))
+}
 export type OfficialItem={url:string;headline:string;description:string;published:string|null};
 const months=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
 function dayFromParts(day:string,month:string,year:string){
@@ -69,14 +87,16 @@ export function parsePibRelease(html:string,url:string,now=Date.now()):OfficialI
  // PIB displays the actual publication time with "by PIB <office>". It is IST.
  const d=/\b(\d{1,2})\s+([A-Za-z]{3,9}),?\s+(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)\s+by\s+PIB\b/i.exec(text);
  if(!headline||!d)return null;
- const telugu=new URL(url).searchParams.get('lang')==='16';
+ const telugu=['16','46'].includes(new URL(url).searchParams.get('lang')||'');
  if(telugu?!/[\u0C00-\u0C7F]/.test(headline):!/[a-z]/i.test(headline)||/[\u0900-\u097f\u0C00-\u0C7F]/.test(headline))return null;
  const day=dayFromParts(d[1],d[2],d[3]),hour=Number(d[4]),minute=Number(d[5]);
  if(!day||hour<1||hour>12||minute>59)return null;
  const hours=(hour%12)+(d[6].toUpperCase()==='PM'?12:0);
  const timestamp=Date.parse(day+'T'+String(hours).padStart(2,'0')+':'+d[5]+':00+05:30');
  if(!Number.isFinite(timestamp)||timestamp>now)return null;
- return {url,headline:headline.slice(0,350),description:'',published:new Date(timestamp).toISOString()};
+ // A publisher subtitle can disambiguate locality and topic, unlike a region selector alone.
+ const subtitle=/<h3\b[^>]*\bid\s*=\s*["']Subtitleh3["'][^>]*>([\s\S]*?)<\/h3\s*>/i.exec(html);
+ return {url,headline:headline.slice(0,350),description:subtitle?htmlText(subtitle[1]).slice(0,500):'',published:new Date(timestamp).toISOString()};
 }
 
 // Extract only images INSIDE the exact release body, never social preview, headers or embeds.
