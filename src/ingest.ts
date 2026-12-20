@@ -1,4 +1,22 @@
 import {type Env,type Source,type Incoming,canonical,parseFeed,normalize,similarity,classify,rows,iso,cutoff,safeUrl} from './core.ts';
+// Follow only HTTPS redirects within the approved publisher's host (www alias allowed).
+// Never automatically follow a redirect to an unrelated domain or an unsafe URL.
+export async function fetchApprovedFeed(url:string,headers:Record<string,string>,fetcher:typeof fetch=fetch){
+ const approved=safeUrl(url);if(!approved)throw Error('Only approved public HTTPS feed URLs permitted');
+ const publisher=(value:string)=>new URL(value).hostname.toLowerCase().replace(/^www\./,'');
+ const host=publisher(approved),signal=AbortSignal.timeout(12000),seen=new Set<string>();let current=approved;
+ for(let redirects=0;redirects<=4;redirects++){
+  if(seen.has(current))throw Error('RSS redirect loop');seen.add(current);
+  const res=await fetcher(current,{headers,redirect:'manual',signal});
+  if(![301,302,303,307,308].includes(res.status))return res;
+  const location=res.headers.get('location');await res.body?.cancel();
+  if(!location)throw Error('RSS redirect missing Location header');
+  const next=safeUrl(new URL(location,current).href);
+  if(!next||publisher(next)!==host)throw Error('RSS redirect to unapproved publisher host');
+  if(redirects===4)throw Error('Too many RSS redirects');current=next;
+ }
+ throw Error('Too many RSS redirects');
+}
 async function readBounded(res:Response){const reader=res.body?.getReader();if(!reader)throw Error('Empty feed');const decoder=new TextDecoder();let raw='',bytes=0;while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>1_500_000){await reader.cancel();throw Error('RSS too large')}raw+=decoder.decode(value,{stream:true})}return raw+decoder.decode()}
 export async function ingest(env:Env){
  const db=env.DB,now=iso(),leaseValue=new Date(Date.now()+240000).toISOString();
@@ -13,7 +31,7 @@ export async function ingest(env:Env){
    if(!safeUrl(s.url))throw Error('Only approved public HTTPS feed URLs permitted');
    const headers:Record<string,string>={'Accept':'application/rss+xml, application/atom+xml, application/xml, text/xml','User-Agent':'NewsSDSO/1.0 (editorial feed reader)'};
    if(s.etag)headers['If-None-Match']=s.etag;if(s.last_modified)headers['If-Modified-Since']=s.last_modified;
-   const res=await fetch(s.url,{headers,redirect:'error',signal:AbortSignal.timeout(12000)});
+   const res=await fetchApprovedFeed(s.url,headers);
    if(res.status!==304&&!res.ok)throw Error('HTTP '+res.status);
    if(res.status!==304){
     const items=parseFeed(await readBounded(res));
