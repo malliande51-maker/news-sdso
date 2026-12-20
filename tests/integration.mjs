@@ -34,6 +34,20 @@ await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));globalTh
 assert.equal(sql.prepare('SELECT count(*) n FROM incoming').get().n,1);assert.equal(sql.prepare('SELECT original_published FROM incoming').get().original_published,now);
 assert.equal(sql.prepare("SELECT count(*) n FROM articles WHERE headline='DEMO feed item'").get().n,0);
 await check('/',200,'DEMO test article');
+// Licensed link display is separate from public articles; dates and rejected/sensitive stories stay guarded.
+sql.prepare("UPDATE rss_sources SET mode='links',name='Factly Telugu' WHERE enabled=1").run();
+const linkPage=await check('/',200,'తాజా లింకులు');
+assert.ok(linkPage.includes('DEMO feed item')&&linkPage.includes('CC BY 4.0'));
+assert.ok(linkPage.includes('href="https://example.org/feed-item" target="_blank" rel="noopener noreferrer"'));
+assert.ok(!(await check('/news-sitemap.xml',200)).includes('feed-item'));
+const incomingId=sql.prepare('SELECT id FROM incoming LIMIT 1').get().id;
+sql.prepare("UPDATE incoming SET category='health' WHERE id=?").run(incomingId);
+assert.ok(!(await check('/',200)).includes('DEMO feed item'));
+sql.prepare("UPDATE incoming SET category='national',original_published=? WHERE id=?").run(new Date(Date.now()-49*3600000).toISOString(),incomingId);
+assert.ok(!(await check('/',200)).includes('DEMO feed item'));
+sql.prepare("UPDATE incoming SET original_published=?,status='rejected' WHERE id=?").run(now,incomingId);
+assert.ok(!(await check('/',200)).includes('DEMO feed item'));
+
 res=await post('/admin/action',{action:'unpublish',id:'1'},cookie);assert.equal(res.status,303);await check('/national/demo-test/',404,'404');
 const old=new Date(Date.now()-72*3600000).toISOString();sql.prepare("UPDATE articles SET status='published',published_at=? WHERE id=1").run(old);assert.ok(!(await check('/news-sitemap.xml',200,'urlset')).includes('demo-test'));assert.ok(!(await check('/latest-news/',200)).includes('DEMO test article'));
 console.log('PASS: all public category/district routes, policy routes, admin authentication and all admin sections, author creation, publication/unpublication, SSR article metadata, search, sitemap, API, feed ingestion, duplicate prevention, old-news exclusion, 404.');
