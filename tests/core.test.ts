@@ -27,3 +27,32 @@ test('RSS rejects cross-domain, non-HTTPS, and looping redirects',async()=>{
  const loop=(async()=>new Response(null,{status:302,headers:{Location:'/feed'}})) as typeof fetch;
  await assert.rejects(fetchApprovedFeed('https://example.org/feed',{},loop),/redirect loop/);
 });
+
+import {dateLabel,istDay,publicLinks} from '../src/core.ts';
+import {parsePmoLatest,pibListUrls,parsePibRelease,PIB_EN_LIST,PIB_TE_LIST} from '../src/official-feeds.ts';
+test('Official PM India links keep real calendar date and never invent a time',()=>{
+ const today=istDay();
+ const date=new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}).format(new Date());
+ const html='<div class="news-description"><h3><a href="https://www.pmindia.gov.in/te/news_updates/example/?comment=disable">ఆంధ్రప్రదేశ్ ప్రభుత్వ సమాచారం</a></h3><span class="date">'+date+'</span></div><h3><a href="https://www.pmindia.gov.in/en/news_updates/ex/">English update</a></h3><span class="date">'+date+'</span><h3><a href="https://other.org/te/news_updates/x">తెలుగు వార్తలు</a></h3><span class="date">'+date+'</span>';
+ const items=parsePmoLatest(html);
+ assert.equal(items.length,1);assert.equal(items[0].published,today);assert.match(dateLabel(items[0].published),/సమయం తెలియదు/);
+ assert.equal(freshness(today),'unknown');assert.equal(isBreaking({published_at:today,breaking_until:d(-10)}),false);
+ assert.equal(items[0].url,'https://www.pmindia.gov.in/te/news_updates/example/');
+ assert.equal(classify(items[0].headline,'','national').category,'andhra-pradesh');
+});
+test('PIB links are restricted to actual release IDs and exact original IST timestamp',()=>{
+ const now=Date.parse('2026-12-20T15:00:00+05:30');
+ const list='<a href="PressReleaseDetail.aspx?PRID=1234567">Example</a><a href="https://evil.org/PressReleaseDetail.aspx?PRID=1234568">Other</a><a href="/PressReleaseDetail.aspx?PRID=1234567">Duplicate</a>';
+ const urls=pibListUrls(list,PIB_EN_LIST);assert.equal(urls.length,1);
+ assert.match(urls[0],/PressReleasePage.aspx\?PRID=1234567/);
+ const page='<h1>Andhra Pradesh project update</h1><div>Posted On: 20 DEC 2026 9:27AM by PIB Delhi</div>';
+ assert.equal(parsePibRelease(page,urls[0],now)?.published,'2026-12-20T03:57:00.000Z');
+ assert.equal(parsePibRelease(page.replace('9:27AM','9:27PM'),urls[0],now),null);
+ assert.equal(parsePibRelease('<h1>Undated</h1>',urls[0],now),null);
+ assert.equal(parsePibRelease(page,pibListUrls(list,PIB_TE_LIST)[0],now),null);
+});
+test('Calendar-date-only links use conservative IST windows; normal query bindings remain aligned',async()=>{
+ let args:unknown[]=[];let sql='';
+ const db={prepare(query:string){sql=query;return {bind(...a:unknown[]){args=a;return {all:async()=>({results:[]})}}}}} as unknown as D1Database;
+ await publicLinks(db,'andhra-pradesh',12,24);assert.equal(args[2],istDay());assert.equal(args[3],istDay());assert.equal(args[4],'andhra-pradesh');assert.equal((sql.match(/\?/g)||[]).length,args.length);
+});

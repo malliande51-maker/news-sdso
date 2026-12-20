@@ -56,4 +56,32 @@ assert.ok(!(await check('/',200)).includes('DEMO feed item'));
 
 res=await post('/admin/action',{action:'unpublish',id:'1'},cookie);assert.equal(res.status,303);await check('/national/demo-test/',404,'404');
 const old=new Date(Date.now()-72*3600000).toISOString();sql.prepare("UPDATE articles SET status='published',published_at=? WHERE id=1").run(old);assert.ok(!(await check('/news-sitemap.xml',200,'urlset')).includes('demo-test'));assert.ok(!(await check('/latest-news/',200)).includes('DEMO test article'));
+// Run the actual scheduled handler with mocked publisher HTML and the auto-registered sources.
+// No demo content or mock network response is used in production.
+assert.equal(sql.prepare("SELECT count(*) n FROM rss_sources WHERE url LIKE 'https://www.pib.gov.in/allRel.aspx%' OR url LIKE 'https://www.pmindia.gov.in/te/%'").get().n,3);
+sql.prepare("UPDATE rss_sources SET enabled=0").run();
+sql.prepare("UPDATE rss_sources SET enabled=1,mode='links',next_attempt=NULL,last_attempt=NULL WHERE url LIKE 'https://www.pmindia.gov.in/te/%' OR url LIKE 'https://www.pib.gov.in/allRel.aspx?lang=1%'").run();
+const istDayLabel=new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}).format(new Date());
+const oldFetch=globalThis.fetch;
+globalThis.fetch=async(url)=>{
+ const u=new URL(String(url));
+ if(u.hostname==='www.pmindia.gov.in')return new Response('<h3><a href="https://www.pmindia.gov.in/te/news_updates/demo-telangana/">DEMO తెలంగాణ సమాచారం</a></h3><span class="date">'+istDayLabel+'</span>');
+ if(u.pathname==='/allRel.aspx')return new Response('<a href="/PressReleaseDetail.aspx?PRID=1234567">DEMO Andhra Pradesh notice</a>');
+ if(u.pathname==='/PressReleasePage.aspx'){
+  const past=new Date(Date.now()-60*60000);
+  const stamp=new Intl.DateTimeFormat('en-US',{day:'2-digit',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true,timeZone:'Asia/Kolkata'}).formatToParts(past);
+  const field=type=>stamp.find(p=>p.type===type).value;
+  return new Response('<h1>DEMO Andhra Pradesh notice</h1><div>Posted On: '+field('day')+' '+field('month')+' '+field('year')+' '+field('hour')+':'+field('minute')+field('dayPeriod')+' by PIB Delhi</div>');
+ }
+ throw Error('Unexpected test request');
+};
+await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));
+await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));
+globalThis.fetch=oldFetch;
+assert.equal(sql.prepare("SELECT count(*) n FROM incoming WHERE headline LIKE 'DEMO తెలంగాణ%' OR headline='DEMO Andhra Pradesh notice'").get().n,2);
+assert.match(sql.prepare("SELECT original_published FROM incoming WHERE headline LIKE 'DEMO తెలంగాణ%'").get().original_published,/^\d{4}-\d{2}-\d{2}$/);
+await check('/telangana/',200,'DEMO తెలంగాణ సమాచారం');
+await check('/andhra-pradesh/',200,'DEMO Andhra Pradesh notice');
+await check('/',200,'DEMO తెలంగాణ సమాచారం');
+assert.equal(sql.prepare("SELECT count(*) n FROM articles WHERE headline LIKE 'DEMO తెలంగాణ%' OR headline='DEMO Andhra Pradesh notice'").get().n,0);
 console.log('PASS: all public category/district routes, policy routes, admin authentication and all admin sections, author creation, publication/unpublication, SSR article metadata, search, sitemap, API, feed ingestion, duplicate prevention, old-news exclusion, 404.');
