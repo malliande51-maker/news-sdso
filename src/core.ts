@@ -39,10 +39,10 @@ export function parseFeed(raw:string){
 }
 // Geography and subject are independent: a Hyderabad technology report belongs to both.
 const regionRules:[string,RegExp][]=[
- ['andhra-pradesh/vizianagaram',/విజయనగరం|విజయనగర|vizianagaram/i],['andhra-pradesh/visakhapatnam',/విశాఖ|vizag|visakhapatnam|పూడిమడక|pudimadaka/i],['andhra-pradesh/vijayawada',/విజయవాడ|vijayawada/i],['andhra-pradesh/guntur',/గుంటూరు|guntur/i],['andhra-pradesh/tirupati',/తిరుపతి|tirupati/i],['andhra-pradesh/rajahmundry',/రాజమండ్రి|రాజమహేంద్రవరం|rajahmundry|rajamahendravaram/i],['andhra-pradesh/kurnool',/కర్నూలు|kurnool/i],['andhra-pradesh/ananthapur',/అనంతపురం|ananthapur|anantapur/i],['andhra-pradesh/srikakulam',/శ్రీకాకుళం|srikakulam/i],['telangana/hyderabad',/హైదరాబాద్|hyderabad/i],['telangana/warangal',/వరంగల్|warangal/i],['telangana/karimnagar',/కరీంనగర్|karimnagar/i],['andhra-pradesh',/ఆంధ్రప్రదేశ్|ఆంధ్ర ప్రదేశ్|అమరావతి|శ్రీహరికోట|అనకాపల్లి|anakapalli|నెల్లూరు|nellore|కాకినాడ|kakinada|andhra pradesh|amaravati|amaravathi|sriharikota/i],['telangana',/తెలంగాణ|telangana|సికింద్రాబాద్|secunderabad|సంగారెడ్డి|sangareddy/i]
+ ['andhra-pradesh/vizianagaram',/విజయనగరం|విజయనగర|vizianagaram/i],['andhra-pradesh/visakhapatnam',/విశాఖ|vizag|visakhapatnam|పూడిమడక|pudimadaka/i],['andhra-pradesh/vijayawada',/విజయవాడ|vijayawada/i],['andhra-pradesh/guntur',/గుంటూరు|guntur/i],['andhra-pradesh/tirupati',/తిరుపతి|tirupati/i],['andhra-pradesh/rajahmundry',/రాజమండ్రి|రాజమహేంద్రవరం|rajahmundry|rajamahendravaram/i],['andhra-pradesh/kurnool',/కర్నూలు|kurnool/i],['andhra-pradesh/ananthapur',/అనంతపురం|ananthapur|anantapur/i],['andhra-pradesh/srikakulam',/శ్రీకాకుళం|srikakulam/i],['telangana/hyderabad',/హైదరాబాద్|hyderabad/i],['telangana/warangal',/వరంగల్|warangal/i],['telangana/karimnagar',/కరీంనగర్|karimnagar/i],['andhra-pradesh',/ఆంధ్రప్రదేశ్|ఆంధ్ర ప్రదేశ్|అమరావతి|శ్రీహరికోట|పోలవరం|polavaram|మంగళగిరి|mangalagiri|అనకాపల్లి|anakapalli|నెల్లూరు|nellore|కాకినాడ|kakinada|andhra pradesh|amaravati|amaravathi|sriharikota/i],['telangana',/తెలంగాణ|telangana|సికింద్రాబాద్|secunderabad|సంగారెడ్డి|sangareddy|ఖమ్మం|khammam|నిజామాబాద్|nizamabad|మహబూబ్‌నగర్|mahabubnagar|హనుమకొండ|hanumakonda/i]
 ];
 const topicRules:[string,RegExp][]=[
- ['sports',/క్రికెట్|క్రీడ|ఫుట్‌బాల్|చాంపియన్|ఖేలో ఇండియా|\b(?:cricket|football|sports?|khelo india|championship|athletics|badminton|hockey|tournament)\b/i],
+ ['sports',/క్రికెట్|క్రీడ|ఫుట్‌బాల్|చాంపియన్|ఖేలో ఇండియా|ఒలింపిక్|ఒలంపిక్|పతకాలు|బ్యాడ్మింటన్|టెన్నిస్|హాకీ|\b(?:cricket|football|sports?|khelo india|championship|athletics|badminton|hockey|tournament|olympics?|olympic|medall?ists?|medals?|tennis|swimming|boxing|kabaddi)\b/i],
  ['education-jobs',/ఉద్యోగ|నియామక|పరీక్ష|విద్య|స్కాలర్‌షిప్|\b(?:exam|recruitment|admissions?|scholarship|education|university|employment|skilling)\b/i],
  ['business',/స్టాక్ మార్కెట్|బ్యాంకింగ్|వ్యాపార|ఆర్థిక|పారిశ్రామిక|పరిశ్రమ|వాణిజ్య|ఎగుమత|దిగుమత|పెట్టుబడ|జీఎస్టీ|\b(?:economy|economic|banking|business|commerce|industry|industries|trade|exports?|imports?|manufacturing|msme|investment|gdp|gst|budget|finance|tariff)\b/i],
  ['technology',/టెక్నాలజీ|సాంకేతిక|స్మార్ట్‌ఫోన్|డిజిటల్|అంతరిక్ష|ఉపగ్రహ|కృత్రిమ మేధ|\b(?:artificial intelligence|technology|science|scientific|digital|isro|nasa|satellite|space|semiconductor|electronics|software|innovation|robotics|cybersecurity)\b/i],
@@ -56,7 +56,14 @@ export function linkCategories(item:Pick<Incoming,'category'|'headline'|'descrip
  const text=item.headline+' '+item.description;
  return [...new Set([item.category,...regionRules.filter(([,re])=>re.test(text)).map(([c])=>c),...topicRules.filter(([,re])=>re.test(text)).map(([c])=>c)])];
 }
-export function matchesLinkCategory(item:Incoming,category:string){return !category||(!['health','politics'].includes(category)&&linkCategories(item).some(c=>c===category||c.startsWith(category+'/')))}
+// Government reporting is not political campaigning: only native Telugu, attributed, neutral events from official sources.
+const governanceSubject=/రాష్ట్రపతి|ఉపరాష్ట్రపతి|ముఖ్యమంత్రి|ప్రధానమంత్రి|ప్రధాని|పార్లమెంట్|పార్లమెంటరీ|లోక్.?సభ|రాజ్య.?సభ|శాసనసభ|మంత్రివర్గ|కేబినెట్|క్యాబినెట్|\b(?:president|prime minister|chief minister|parliament|cabinet|lok sabha|rajya sabha)\b/i;
+const governanceEvent=/పర్యటన|భేటీ|కలిసిన|సమావేశ|సమావేశాల|ప్రారంభ|ప్రదానం|హాజర|ఆవిష్కరణ|స్వాగత|బాధ్యతల స్వీకార|ప్రమాణ స్వీకార|\b(?:visit|visits|meeting|meets|session|inaugurat(?:es|ion)|sworn in|appointment)\b/i;
+const politicalRisk=/ఆరోపణ|విమర్శ|వివాద|అరెస్టు|ఓట్లు|ఓటు|ఎన్నిక|ప్రచార|పార్టీ|తీవ్రవాద|దాడి|హింస|మృతి|మరణ|అక్రమ|కుంభకోణ|నక్సల|\b(?:allegations?|accusations?|elections?|vote|campaign|part(?:y|ies)|attack|violence|scam|fraud|arrest|death|terror|naxalism|extremism)\b/i;
+export function governanceHeadline(headline:string){return governanceSubject.test(headline)&&governanceEvent.test(headline)&&!politicalRisk.test(headline)}
+function approvedPmoLink(item:Incoming){try{const u=new URL(item.original_url);return item.publisher?.startsWith('PM India Telugu - ')&&u.origin==='https://www.pmindia.gov.in'&&u.pathname.startsWith('/te/news_updates/')&&item.source_terms_url==='https://www.pmindia.gov.in/en/website-policies/'}catch{return false}}
+export function safePoliticsLink(item:Incoming){return hasTelugu(item.headline)&&(approvedPibLink(item)||approvedPmoLink(item))&&governanceHeadline(item.headline)&&!politicalRisk.test(item.headline+' '+item.description)}
+export function matchesLinkCategory(item:Incoming,category:string){if(category==='politics')return safePoliticsLink(item);return !category||(category!=='health'&&linkCategories(item).some(c=>c===category||c.startsWith(category+'/')))}
 export async function rows<T>(db:D1Database,sql:string,...args:unknown[]):Promise<T[]>{return (await db.prepare(sql).bind(...args).all<T>()).results}
 export async function one<T>(db:D1Database,sql:string,...args:unknown[]):Promise<T|null>{return db.prepare(sql).bind(...args).first<T>()}
 export const selectArticle='SELECT a.*, c.name category_name, au.name author_name,au.bio author_bio,m.object_key,m.alt,m.credit,m.license FROM articles a JOIN categories c ON c.slug=a.category LEFT JOIN authors au ON au.id=a.author_id LEFT JOIN media m ON m.id=a.media_id';
@@ -76,7 +83,7 @@ export function safeBusinessLink(item:Incoming){
 }
 export function publicLinkAllowed(item:Incoming){
  const cats=linkCategories(item);
- if(cats.includes('politics')||cats.includes('health'))return false;
+ if(cats.includes('health')||(cats.includes('politics')&&!safePoliticsLink(item)))return false;
  if(cats.includes('business')&&!safeBusinessLink(item))return false;
  return true;
 }
@@ -115,11 +122,16 @@ export function pibPhotoSource(item:Incoming){return approvedPibLink(item)}
 export function pibPhotoUrl(value:string){
  try{const u=new URL(value);return u.origin==='https://static.pib.gov.in'&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/WriteReadData\/userfiles\/image\/[^?#]+\.(?:jpe?g|png|webp)$/i.test(u.pathname)&&!/(?:logo|icon|banner|social|facebook|instagram|twitter|email|whatsapp-icon|azadi|emblem|placeholder)/i.test(u.pathname)?u.href:''}catch{return ''}
 }
+export function nasaPhotoSource(item:Incoming){
+ if(item.publisher!=='NASA Science and Technology'||!item.source_terms_url||!item.source_url||/^APOD\b/i.test(item.headline))return false;
+ try{const own=(s:string)=>{const u=new URL(s);return !!safeUrl(s)&&(u.hostname==='nasa.gov'||u.hostname.endsWith('.nasa.gov'))};return own(item.source_url)&&own(item.original_url)&&own(item.source_terms_url)&&!new URL(item.original_url).pathname.includes('/apod')}catch{return false}
+}
+export function nasaPhotoUrl(value:string){try{const u=new URL(value);return !!safeUrl(value)&&['www.nasa.gov','science.nasa.gov','images-assets.nasa.gov'].includes(u.hostname)&&/\.(?:jpe?g|png|webp)$/i.test(u.pathname)&&!/(?:logo|icon|banner|placeholder|insignia)/i.test(u.pathname)?u.href:''}catch{return ''}}
 export function savedPhoto(item:Incoming){
- if(!pibPhotoSource(item)||!item.photo_record)return '';
- try{const r=JSON.parse(item.photo_record);return r.url===item.original_url&&r.original===item.headline&&r.source===item.source_url&&r.image?pibPhotoUrl(r.image):''}catch{return ''}
+ if((!pibPhotoSource(item)&&!nasaPhotoSource(item))||!item.photo_record)return '';
+ try{const r=JSON.parse(item.photo_record);return r.url===item.original_url&&r.original===item.headline&&r.source===item.source_url&&r.image?(pibPhotoSource(item)?pibPhotoUrl(r.image):nasaPhotoUrl(r.image)):''}catch{return ''}
 }
 export async function publicLinks(db:D1Database,category='',limit=12,ageHours=24){
- const items=await rows<Incoming>(db,"SELECT i.*,s.name publisher,s.url source_url,s.terms_url source_terms_url,t.value translation_record,p.value photo_record FROM incoming i JOIN rss_sources s ON s.id=i.source_id LEFT JOIN site_settings t ON t.key='headline_te_v1:'||i.id LEFT JOIN site_settings p ON p.key='source_photo_v1:'||i.id WHERE s.enabled=1 AND s.mode='links' AND s.license_note<>'' AND i.status<>'rejected' AND i.category NOT IN ('politics','health') AND (i.headline GLOB '*[అ-హ]*' OR (json_valid(t.value) AND json_extract(t.value,'$.text')<>'')) AND ((length(i.original_published)>10 AND i.original_published>=? AND i.original_published<=?) OR (length(i.original_published)=10 AND i.original_published>=? AND i.original_published<=?)) ORDER BY i.original_published DESC LIMIT 300",cutoff(Math.max(1,Math.min(168,ageHours))),iso(),istDay(Date.now()-Math.max(0,Math.min(6,Math.floor(ageHours/24)-1))*86400000),istDay());
+ const items=await rows<Incoming>(db,"SELECT i.*,s.name publisher,s.url source_url,s.terms_url source_terms_url,t.value translation_record,p.value photo_record FROM incoming i JOIN rss_sources s ON s.id=i.source_id LEFT JOIN site_settings t ON t.key='headline_te_v1:'||i.id LEFT JOIN site_settings p ON p.key='source_photo_v1:'||i.id WHERE s.enabled=1 AND s.mode='links' AND s.license_note<>'' AND i.status<>'rejected' AND i.category<>'health' AND (i.headline GLOB '*[అ-హ]*' OR (json_valid(t.value) AND json_extract(t.value,'$.text')<>'')) AND ((length(i.original_published)>10 AND i.original_published>=? AND i.original_published<=?) OR (length(i.original_published)=10 AND i.original_published>=? AND i.original_published<=?)) ORDER BY i.original_published DESC LIMIT 300",cutoff(Math.max(1,Math.min(168,ageHours))),iso(),istDay(Date.now()-Math.max(0,Math.min(6,Math.floor(ageHours/24)-1))*86400000),istDay());
  return items.filter(i=>publicLinkAllowed(i)&&matchesLinkCategory(i,category)).map(i=>{const record=savedTranslation(i);return {...i,photo_url:savedPhoto(i)||undefined,headline_te:translationEligible(i)&&record?validTranslation(i.headline,record.text)||undefined:undefined}}).filter(i=>hasTelugu(displayHeadline(i))).slice(0,limit)
 }
