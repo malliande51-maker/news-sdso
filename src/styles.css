@@ -7,22 +7,22 @@
 .ad-slot{display:grid;place-items:center;min-height:100px;margin:16px 0;background:#f6f7f9;border:1px dashed #cbd2db;color:#6c7580;font-size:12px;letter-spacing:.02em}.sidebar .ad-slot{min-height:220px}
 
 /* Separate licensed-source ribbon: never label an external headline as breaking. */
-.source-ribbon{display:flex;align-items:center;gap:8px;margin:12px 0 0;min-height:48px;border:1px solid var(--line);border-radius:4px;background:#fff;padding:4px 8px}
-.source-ribbon-label{flex-shrink:0;background:var(--red);color:#fff;font-size:12px;padding:7px 10px;border-radius:2px}
+.source-ribbon{display:flex;align-items:center;gap:8px;margin:12px 0 0;min-height:62px;border:1px solid var(--line);border-radius:4px;background:#fff;padding:4px 8px}
+.source-ribbon-label{flex-shrink:0;background:var(--red);color:#fff;font-size:15px;padding:8px 11px;border-radius:2px}
 .source-ribbon>label{font-size:12px;color:var(--muted);flex-shrink:0;cursor:pointer}
 .source-ribbon-pause{appearance:auto;flex-shrink:0;width:15px;height:15px;accent-color:var(--red)}
 .source-ribbon-viewport{min-width:0;flex:1;overflow-x:auto;scrollbar-width:thin}
-.source-ribbon-track{display:flex;width:max-content;animation:sdso-source-scroll 48s linear infinite}
+.source-ribbon-track{display:flex;width:max-content;animation:sdso-source-scroll var(--source-scroll-duration,150s) linear infinite}
 .source-ribbon-group{display:flex;flex-shrink:0;gap:28px;padding-inline-end:28px;align-items:center}
-.source-ribbon-item{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;font-size:13px}
-.source-ribbon-item small{font-size:11px;color:var(--muted)}
+.source-ribbon-item{display:inline-flex;align-items:center;gap:12px;white-space:nowrap;font-size:17px;font-weight:700}
+.source-ribbon-item small{font-size:13px;color:var(--muted);font-weight:500}
 .source-ribbon-item small a{text-decoration:underline}
 .source-ribbon:hover .source-ribbon-track,.source-ribbon:focus-within .source-ribbon-track,.source-ribbon-pause:checked~.source-ribbon-viewport .source-ribbon-track{animation-play-state:paused}
 .source-ribbon-pause:checked~.source-ribbon-viewport .source-ribbon-track,.source-ribbon-viewport:focus-within .source-ribbon-track{animation:none}
 .source-ribbon-pause:checked~.source-ribbon-viewport .source-ribbon-repeat,.source-ribbon-viewport:focus-within .source-ribbon-repeat{display:none}
 @keyframes sdso-source-scroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 @media(prefers-reduced-motion:reduce){.source-ribbon-track{animation:none}.source-ribbon-repeat,.source-ribbon-pause,.source-ribbon>label{display:none}}
-@media(max-width:600px){.source-ribbon{gap:5px;padding:4px}.source-ribbon-label{font-size:11px;padding:6px}.source-ribbon-item{font-size:12px}}
+@media(max-width:600px){.source-ribbon{gap:5px;padding:4px}.source-ribbon-label{font-size:13px;padding:6px}.source-ribbon-item{font-size:15px}.source-ribbon-item small{font-size:12px}}
 
 
 /* Real source headlines without invented or unrelated photography. */
@@ -59,13 +59,13 @@
 .source-card-open{margin-top:auto;display:inline-flex;background:#fdf0f1;padding:7px 11px;border-radius:4px}
 .source-card-open:hover{background:var(--red);color:white}
 .editorial-photo{position:relative;isolation:isolate;background:#172d44}
-.editorial-photo img{position:absolute;inset:0;object-fit:cover;width:100%;height:100%;transition:transform .25s}
+.editorial-photo img[hidden]{display:none}.editorial-photo img{position:absolute;inset:0;object-fit:cover;width:100%;height:100%;transition:transform .25s}
 .card-image:hover img{transform:scale(1.035)}
 .photo-fallback{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;padding:12px;color:#fff;text-align:center;background:radial-gradient(ellipse at 90% 10%,#425a71,transparent 55%),linear-gradient(145deg,#142839,#213d57)}
 .photo-brand{font:bold 14px Arial;letter-spacing:2px;color:#e5ebf1}.photo-brand b{color:#ff7a7c}
 .photo-fallback strong{font-size:clamp(17px,2vw,24px);font-weight:800}
 .photo-fallback small{font-size:10px;color:#dce6ef}
-.photo-credit{font-size:11px;color:var(--muted)}
+.photo-credit{font-size:11px;color:var(--muted)}.photo-credit[hidden]{display:none}
 .small .photo-fallback strong{font-size:13px}.small .photo-fallback small,.small .photo-brand{font-size:8px}
 .card-image:focus-visible,.source-card a:focus-visible{outline:3px solid var(--red);outline-offset:-3px}
 @media(max-width:520px){.source-card-feature .source-card-copy{padding:16px}.source-card-copy{padding:13px}.source-card h3{font-size:16px}}

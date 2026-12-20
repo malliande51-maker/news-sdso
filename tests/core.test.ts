@@ -83,3 +83,30 @@ test('Regional official releases can appear in both state and topic sections, wi
  assert.ok(translationEligible({...item,headline:'Andhra Pradesh industry development',source_url:PIB_AP_EN,publisher:'PIB English - విజయవాడ'}));
  assert.equal(pibHome(PIB_AP_TE),'https://www.pib.gov.in/index.aspx?reg=45&lang=46');
 });
+
+import {pibArchiveUrls,pibEnglishSibling,pibLinksBack,parseNasaPhoto} from '../src/official-feeds.ts';
+test('Monthly PIB archive honors dates and identifies both spellings of official release links',()=>{
+ const now=Date.parse('2026-12-20T23:00:00+05:30');
+ const html='<a href="/PressReleseDetail.aspx?PRID=1234567">తెలంగాణ క్రీడలు</a><span>Posted on: 17 Dec 2026</span><a href="/PressReleaseDetail.aspx?PRID=1234568">ఆంధ్రప్రదేశ్ వార్త</a><span>Posted on: 01 Dec 2026</span><a href="/PressReleseDetail.aspx?PRID=1234569">క్రీడా వార్త</a><span>Posted on: 18 Dec 2026</span><a href="https://evil.example.org/PressReleseDetail.aspx?PRID=1234570">Sports</a><span>Posted on: 18 Dec 2026</span>';
+ const urls=pibArchiveUrls(html,PIB_TE_LIST,now);
+ assert.equal(urls.length,2);assert.ok(urls[0].includes('1234567'));assert.ok(urls[1].includes('1234569'));
+});
+test('Native official neutral governance links only, political allegations and unauthorized sources stay in review',()=>{
+ const item={category:'national',headline:'రాష్ట్రపతి తెలంగాణ పర్యటన',description:'',source_url:PIB_TE_LIST,source_terms_url:'https://www.pib.gov.in/ContentPage.aspx?lang=2&menuid=19&reg=48',original_url:'https://www.pib.gov.in/PressReleasePage.aspx?PRID=1234567',publisher:'PIB Telugu - అధికారిక ప్రకటనలు'} as Incoming;
+ assert.ok(matchesLinkCategory(item,'politics'));
+ assert.ok(!matchesLinkCategory({...item,headline:'ఎన్నికల ప్రచారంలో రాష్ట్రపతి సమావేశం'},'politics'));
+ assert.ok(!matchesLinkCategory({...item,source_url:'https://example.org/feed'},'politics'));
+ assert.ok(!matchesLinkCategory({...item,headline:'ముఖ్యమంత్రి సమావేశం',description:'అవినీతి ఆరోపణ'},'politics'));
+});
+test('Photos from linked counterpart require reciprocal exact release and NASA figures require explicit credit',()=>{
+ const original='https://www.pib.gov.in/PressReleasePage.aspx?PRID=1234567&lang=16&reg=5';
+ assert.match(pibEnglishSibling('<a href="/PressReleasePage.aspx?PRID=1234568">English</a>',original),/1234568/);
+ assert.equal(pibEnglishSibling('<a href="https://evil.example.org/PressReleasePage.aspx?PRID=1234568">English</a>',original),'');
+ assert.ok(pibLinksBack('<a href="/PressReleasePage.aspx?PRID=1234567">Telugu_Vw</a>',original));
+ assert.ok(!pibLinksBack('<a href="/PressReleasePage.aspx?PRID=1234568">Telugu</a>',original));
+ const image='https://science.nasa.gov/wp-content/uploads/test.jpg';
+ const html='<h1>Sample science event</h1><figure><img src="'+image+'"><figcaption>Image Credit: NASA</figcaption></figure>';
+ assert.equal(parseNasaPhoto(html,'Sample science event'),image);
+ assert.equal(parseNasaPhoto(html.replace('Credit: NASA','Credit: NASA / outside photographer'),'Sample science event'),'');
+ assert.equal(parseNasaPhoto(html,'Different event'),'');
+});
