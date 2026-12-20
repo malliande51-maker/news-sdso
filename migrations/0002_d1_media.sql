@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS media_blobs (object_key TEXT PRIMARY KEY REFERENCES media(object_key) ON DELETE CASCADE, bytes BLOB NOT NULL CHECK(length(bytes) BETWEEN 1 AND 1048576));
