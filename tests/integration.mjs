@@ -60,10 +60,12 @@ const old=new Date(Date.now()-72*3600000).toISOString();sql.prepare("UPDATE arti
 // No demo content or mock network response is used in production.
 assert.equal(sql.prepare("SELECT count(*) n FROM rss_sources WHERE url LIKE 'https://www.pib.gov.in/allRel.aspx%' OR url LIKE 'https://www.pmindia.gov.in/te/%'").get().n,3);
 sql.prepare("UPDATE rss_sources SET enabled=0").run();
+sql.prepare("UPDATE rss_sources SET name='PIB English - అధికారిక ప్రకటనలు' WHERE url LIKE 'https://www.pib.gov.in/allRel.aspx?lang=1&%'" ).run();
+sql.prepare("UPDATE rss_sources SET name='PM India Telugu - అధికారిక ప్రకటనలు' WHERE url LIKE 'https://www.pmindia.gov.in/te/%'" ).run();
 sql.prepare("UPDATE rss_sources SET enabled=1,mode='links',next_attempt=NULL,last_attempt=NULL WHERE url LIKE 'https://www.pmindia.gov.in/te/%' OR url LIKE 'https://www.pib.gov.in/allRel.aspx?lang=1%'").run();
 const istDayLabel=new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}).format(new Date());
 const oldFetch=globalThis.fetch;
-globalThis.fetch=async(url)=>{
+const officialFetch=async(url)=>{
  const u=new URL(String(url));
  if(u.hostname==='www.pmindia.gov.in')return new Response('<h3><a href="https://www.pmindia.gov.in/te/news_updates/demo-telangana/">DEMO తెలంగాణ సమాచారం</a></h3><span class="date">'+istDayLabel+'</span>');
  if(u.pathname==='/allRel.aspx')return new Response('<a href="/PressReleaseDetail.aspx?PRID=1234567">DEMO Andhra Pradesh notice</a>');
@@ -75,6 +77,7 @@ globalThis.fetch=async(url)=>{
  }
  throw Error('Unexpected test request');
 };
+globalThis.fetch=officialFetch;
 await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));
 await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));
 globalThis.fetch=oldFetch;
@@ -91,4 +94,43 @@ assert.equal(health.status,200);
 const healthHtml=await health.text();
 assert.ok(healthHtml.includes('Latest source publication (IST)')&&healthHtml.includes('Total collected')&&healthHtml.includes('Fresh items'));
 assert.equal(sql.prepare("SELECT count(*) n FROM articles WHERE headline LIKE 'DEMO తెలంగాణ%' OR headline='DEMO Andhra Pradesh notice'").get().n,0);
+// Workers AI calls are mocked, so tests never consume live AI credits or publish test data.
+let aiCalls=0;
+env.AI={run:async(model,input)=>{
+ assert.equal(model,'@cf/google/gemma-4-26b-a4b-it');assert.equal(input.max_completion_tokens,300);
+ aiCalls++;return {choices:[{message:{content:'ఆంధ్రప్రదేశ్ అధికారిక ప్రకటన'}}]};
+}};
+globalThis.fetch=officialFetch;
+const before=sql.prepare("SELECT headline,original_published,original_url FROM incoming WHERE headline='DEMO Andhra Pradesh notice'").get();
+await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));
+await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));
+globalThis.fetch=oldFetch;
+assert.equal(aiCalls,1,'eligible official headline translated once; existing native Telugu not translated');
+assert.deepEqual(sql.prepare("SELECT headline,original_published,original_url FROM incoming WHERE headline='DEMO Andhra Pradesh notice'").get(),before);
+const translated=await check('/andhra-pradesh/',200,'ఆంధ్రప్రదేశ్ అధికారిక ప్రకటన');
+assert.ok(translated.includes('AI తెలుగు అనువాదం'));
+assert.ok(translated.includes('DEMO Andhra Pradesh notice'));
+assert.ok((await check('/',200,'ఆంధ్రప్రదేశ్ అధికారిక ప్రకటన')).includes('AI తెలుగు అనువాదం'));
+const aiHealth=await request('/admin/dashboard',{headers:{Cookie:cookie}});assert.ok((await aiHealth.text()).includes('1 Telugu headline(s) saved'));
+const sourceId=sql.prepare("SELECT id FROM rss_sources WHERE url LIKE 'https://www.pib.gov.in/allRel.aspx?lang=1%'").get().id;
+// Disabled or review sources must not leak their translated headlines.
+sql.prepare("UPDATE rss_sources SET mode='review' WHERE id=?").run(sourceId);
+assert.ok(!(await check('/',200)).includes('ఆంధ్రప్రదేశ్ అధికారిక ప్రకటన'));
+sql.prepare("UPDATE rss_sources SET mode='links' WHERE id=?").run(sourceId);
+// A protected, sensitive headline is skipped, and invalid/number-changing AI results are never shown.
+const makeItem=(headline,slug)=>sql.prepare("INSERT INTO incoming(source_id,original_url,normalized_title,headline,description,original_published,retrieved_at,category,confidence) VALUES(?,?,?,?,?,?,?,?,?)").run(sourceId,'https://www.pib.gov.in/PressReleasePage.aspx?PRID='+slug,headline.toLowerCase(),headline,'',now,now,'national',.8);
+makeItem('DEMO science event with 10 exhibits','7654321');
+makeItem('DEMO election campaign notice','7654322');
+env.AI={run:async()=>{aiCalls++;return {response:'విజ్ఞాన ప్రదర్శనలో 20 అంశాలు'}}};
+globalThis.fetch=officialFetch;await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));globalThis.fetch=oldFetch;
+assert.equal(aiCalls,2,'sensitive headline not sent; invalid numeral change withheld');
+assert.ok(!(await check('/',200)).includes('విజ్ఞాన ప్రదర్శనలో 20 అంశాలు'));
+assert.ok((await check('/',200)).includes('DEMO science event with 10 exhibits'));
+// Service failure keeps existing links live.
+makeItem('DEMO new scientific conference','7654323');
+env.AI={run:async()=>{aiCalls++;throw Error('mock AI unavailable')}};
+globalThis.fetch=officialFetch;await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));globalThis.fetch=oldFetch;
+assert.equal(aiCalls,3);await check('/',200,'DEMO new scientific conference');
+assert.ok(sql.prepare("SELECT value FROM site_settings WHERE key='translation_te_pause'").get());
+console.log('PASS: AI translation caching, original dates and links, source and sensitivity gates, numeral validation, graceful AI failure.');
 console.log('PASS: all public category/district routes, policy routes, admin authentication and all admin sections, author creation, publication/unpublication, SSR article metadata, search, sitemap, API, feed ingestion, duplicate prevention, old-news exclusion, 404.');

@@ -1,9 +1,9 @@
 import {XMLParser,XMLValidator} from 'fast-xml-parser';
-export type Env={DB:D1Database;ASSETS:Fetcher;MEDIA?:R2Bucket;SITE_URL:string;SITE_NAME:string;CONTACT_EMAIL?:string;ADSENSE_PUBLISHER_ID?:string;NEWSLETTER_ENABLED?:string;TURNSTILE_SECRET?:string;TURNSTILE_SITE_KEY?:string}
+export type Env={DB:D1Database;ASSETS:Fetcher;MEDIA?:R2Bucket;AI?:{run(model:string,input:Record<string,unknown>):Promise<unknown>};SITE_URL:string;SITE_NAME:string;CONTACT_EMAIL?:string;ADSENSE_PUBLISHER_ID?:string;NEWSLETTER_ENABLED?:string;TURNSTILE_SECRET?:string;TURNSTILE_SITE_KEY?:string}
 export type Category={slug:string;name:string;parent:string|null;sort_order:number}
 export type Article={id:number;category:string;slug:string;headline:string;summary:string;body:string;author_id:number;author_name:string;author_bio:string;media_id:number;object_key:string;alt:string;credit:string;license:string;status:string;published_at:string;updated_at:string;breaking_until:string;featured:number;seo_title:string;seo_description:string;ai_assisted:number;views:number;category_name:string}
 export type Source={id:number;name:string;url:string;category:string;license_note:string;terms_url:string;enabled:number;mode:'review'|'links';last_success:string;last_attempt:string;last_error:string;failures:number;next_attempt:string;etag:string;last_modified:string}
-export type Incoming={id:number;source_id:number;original_url:string;normalized_title:string;headline:string;description:string;original_published:string|null;retrieved_at:string;category:string;confidence:number;status:string;publisher?:string}
+export type Incoming={id:number;source_id:number;original_url:string;normalized_title:string;headline:string;description:string;original_published:string|null;retrieved_at:string;category:string;confidence:number;status:string;publisher?:string;source_url?:string;source_terms_url?:string;translation_record?:string|null;headline_te?:string}
 export const iso=()=>new Date().toISOString();
 export const dateOnly=(s:string|null|undefined):boolean=>!!s&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
 export const istDay=(ms=Date.now())=>new Date(ms+19800000).toISOString().slice(0,10);
@@ -47,4 +47,34 @@ export const selectArticle='SELECT a.*, c.name category_name, au.name author_nam
 export const publicWhere="a.status='published' AND a.published_at IS NOT NULL AND a.published_at<=?";
 export async function getCategories(db:D1Database){return rows<Category>(db,'SELECT * FROM categories ORDER BY sort_order, name')}
 export async function publicArticles(db:D1Database,category='',limit=20,offset=0,latest=false){return rows<Article>(db,selectArticle+' WHERE '+publicWhere+(category?' AND (a.category=? OR a.category LIKE ?)':'')+(latest?' AND a.published_at>=?':'')+' ORDER BY a.published_at DESC LIMIT ? OFFSET ?',iso(),...(category?[category,category+'/%']:[]),...(latest?[cutoff(24)]:[]),limit,offset)}
-export async function publicLinks(db:D1Database,category='',limit=12,ageHours=24){return rows<Incoming>(db,"SELECT i.*,s.name publisher FROM incoming i JOIN rss_sources s ON s.id=i.source_id WHERE s.enabled=1 AND s.mode='links' AND s.license_note<>'' AND i.status<>'rejected' AND i.category NOT IN ('politics','health','business') AND ((length(i.original_published)>10 AND i.original_published>=? AND i.original_published<=?) OR (length(i.original_published)=10 AND i.original_published>=? AND i.original_published<=?))"+(category?' AND (i.category=? OR i.category LIKE ?)':'')+" ORDER BY i.original_published DESC LIMIT ?",cutoff(Math.max(1,Math.min(168,ageHours))),iso(),istDay(Date.now()-Math.max(0,Math.min(6,Math.floor(ageHours/24)-1))*86400000),istDay(),...(category?[category,category+'/%']:[]),limit)}
+// Translate short attributed first-party headline links only; do not translate ND-licensed or review-only feeds.
+export const hasTelugu=(s:string)=>/[\u0c05-\u0c39]/u.test(s);
+const riskyHeadline=/\b(election|politic(?:al|s)?|party|campaign|vote|alleg(?:ation|ed)|accus(?:ation|ed)|arrest|crime|murder|kill(?:ed|ing)?|death|injur(?:y|ed)|attack|bomb|war|terror|violence|suicide|disaster|earthquake|flood|cyclone|warning|emergency|evacuat(?:ion|e)|disease|health|medical|medicine|doctor|hospital|vaccine|treatment|stock|share price|invest(?:ment|ing)?|financial advice|loan|banking|interest rate|fraud|scam|court|judg(?:e|ment)|legal|lawsuit)\b/i;
+export function translationEligible(item:Incoming){
+ if(!item.source_url||!item.source_terms_url||!safeUrl(item.source_terms_url)||!item.publisher||!item.headline||hasTelugu(item.headline)||!/[a-z]{3}/i.test(item.headline)||riskyHeadline.test(item.headline+' '+item.description)||['politics','health','business','viral'].includes(item.category))return false;
+ try{const source=new URL(item.source_url),article=new URL(item.original_url);
+  if(!safeUrl(source.href)||!safeUrl(article.href))return false;
+  const nasa=(u:URL)=>u.hostname==='nasa.gov'||u.hostname.endsWith('.nasa.gov');
+  const pib=(u:URL)=>['pib.gov.in','www.pib.gov.in'].includes(u.hostname);
+  const pibPolicy=item.publisher.startsWith('PIB English - ')&&pib(source)&&source.pathname==='/allRel.aspx'&&source.searchParams.get('lang')==='1'&&pib(article)&&/^\/PressRelease(?:Page|Detail)\.aspx$/i.test(article.pathname)&&/^\d+$/.test(article.searchParams.get('PRID')||'');
+  return pibPolicy||(item.publisher==='NASA Science and Technology'&&nasa(source)&&nasa(article)&&!/(third.party|guest contributor)/i.test(item.headline+' '+item.description));
+ }catch{return false}
+}
+export type TranslationRecord={original:string;url:string;source:string;text:string;updated_at:string;retry_at?:string};
+export function savedTranslation(item:Incoming):TranslationRecord|null{
+ try{const t=JSON.parse(item.translation_record||'null') as TranslationRecord|null;
+  return t&&t.original===item.headline&&t.url===item.original_url&&t.source===item.source_url&&typeof t.text==='string'?t:null;
+ }catch{return null}
+}
+export function displayHeadline(item:Incoming){return item.headline_te||item.headline}
+export function validTranslation(original:string,text:unknown):string{
+ if(typeof text!=='string')return '';
+ const v=text.trim().replace(/^["“]|["”]$/g,'').trim();
+ if(v.length<8||v.length>430||v.length>original.length*3+40||/[<>\n\r]|https?:|\bSKIP\b/i.test(v)||!/^[\u0c00-\u0c7f\x20-\x7e\u2013-\u201f\u2026₹]+$/u.test(v))return '';
+ const letters=v.match(/\p{L}/gu)||[],te=letters.filter(c=>hasTelugu(c)).length;
+ if(te<5||te/Math.max(letters.length,1)<.6)return '';
+ const numbers=(x:string)=>x.replace(/[౦౧౨౩౪౫౬౭౮౯]/g,d=>String('౦౧౨౩౪౫౬౭౮౯'.indexOf(d))).replace(/(?<=\d),(?=\d)/g,'').match(/\d+(?:\.\d+)?/g)||[];
+ if(JSON.stringify(numbers(original))!==JSON.stringify(numbers(v)))return '';
+ return v;
+}
+export async function publicLinks(db:D1Database,category='',limit=12,ageHours=24){const items=await rows<Incoming>(db,"SELECT i.*,s.name publisher,s.url source_url,s.terms_url source_terms_url,t.value translation_record FROM incoming i JOIN rss_sources s ON s.id=i.source_id LEFT JOIN site_settings t ON t.key='headline_te_v1:'||i.id WHERE s.enabled=1 AND s.mode='links' AND s.license_note<>'' AND i.status<>'rejected' AND i.category NOT IN ('politics','health','business') AND ((length(i.original_published)>10 AND i.original_published>=? AND i.original_published<=?) OR (length(i.original_published)=10 AND i.original_published>=? AND i.original_published<=?))"+(category?' AND (i.category=? OR i.category LIKE ?)':'')+" ORDER BY i.original_published DESC LIMIT ?",cutoff(Math.max(1,Math.min(168,ageHours))),iso(),istDay(Date.now()-Math.max(0,Math.min(6,Math.floor(ageHours/24)-1))*86400000),istDay(),...(category?[category,category+'/%']:[]),limit);return items.map(i=>{const record=savedTranslation(i);return {...i,headline_te:translationEligible(i)&&record?validTranslation(i.headline,record.text)||undefined:undefined}})}
