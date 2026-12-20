@@ -1,0 +1,4 @@
+# Optional: use Cloudflare secrets in production; never commit real credentials.
+# TURNSTILE_SECRET=
+# TURNSTILE_SITE_KEY=
+# AI_API_KEY=

@@ -1,0 +1,14 @@
+{
+ "$schema":"node_modules/wrangler/config-schema.json",
+ "name":"news-sdso",
+ "main":"src/worker.tsx",
+ "compatibility_date":"2026-12-01",
+ "compatibility_flags":["nodejs_compat"],
+ "assets":{"directory":"./public","binding":"ASSETS","run_worker_first":true},
+ "vars":{"SITE_URL":"https://news.sdso.in","SITE_NAME":"News SDSO","CONTACT_EMAIL":"","ADSENSE_PUBLISHER_ID":"","NEWSLETTER_ENABLED":"false"},
+ "d1_databases":[{"binding":"DB","database_name":"news-sdso-db","database_id":"00000000-0000-0000-0000-000000000000","migrations_dir":"migrations"}],
+ // R2 must be enabled in your account and the bucket created before enabling this binding.
+ // "r2_buckets":[{"binding":"MEDIA","bucket_name":"news-sdso-media"}],
+ "triggers":{"crons":["*/5 * * * *"]},
+ "observability":{"enabled":true}
+}

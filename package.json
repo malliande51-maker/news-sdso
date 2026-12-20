@@ -1,0 +1,32 @@
+{
+  "name": "news-sdso",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tailwindcss -i src/styles.css -o public/styles.css --minify && tsc --noEmit",
+    "dev": "npm run build && wrangler dev --test-scheduled",
+    "deploy": "npm run build && wrangler deploy",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "db:local": "wrangler d1 migrations apply DB --local",
+    "db:remote": "wrangler d1 migrations apply DB --remote",
+    "hash-password": "node scripts/hash-password.mjs",
+    "test:integration": "esbuild src/worker.tsx --bundle --platform=node --packages=external --format=esm --outfile=.test-build/worker.mjs && node tests/integration.mjs"
+  },
+  "dependencies": {
+    "@fontsource/noto-sans-telugu": "^5.3.1",
+    "@fontsource/noto-serif-telugu": "^5.3.1",
+    "fast-xml-parser": "^5.3.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251201.0",
+    "@tailwindcss/cli": "^4.1.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.50.0"
+  }
+}
