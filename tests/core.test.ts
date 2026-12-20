@@ -59,3 +59,16 @@ test('Calendar-date-only links use conservative IST windows; normal query bindin
 
 import {checkTranslation} from '../src/core.ts';
 test('Telugu validation preserves numeric facts including reordered dates and Telugu digits',()=>{assert.ok(checkTranslation('December 20, 2026 event','2026 డిసెంబర్ ౨౦న కార్యక్రమం').text);assert.equal(checkTranslation('10 exhibits','20 ప్రదర్శనలు').reason,'numeric facts differ');assert.equal(checkTranslation('Science event',{response:'invalid'}).text,'');assert.equal(checkTranslation('Science event','English unmodified').text,'');assert.ok(checkTranslation('Science event','విజ్ఞాన శాస్త్ర కార్యక్రమం').text)});
+
+
+import {parsePibPhoto} from '../src/official-feeds.ts';
+test('PIB photos only from release body; reject unrelated and agency credit',()=>{
+ const photo='https://static.pib.gov.in/WriteReadData/userfiles/image/2026/dec/test.jpeg';
+ const pic='<img src="'+photo+'" style="height:400px; width:600px">';
+ assert.equal(parsePibPhoto('<div id="pibReleaseBody"><div>'+pic+'</div></div>'),photo);
+ assert.equal(parsePibPhoto('<meta property="og:image" content="'+photo+'"><div id="pibReleaseBody"></div>'+pic),'');
+ assert.equal(parsePibPhoto('<div id="pibReleaseBody"><p>Photo credit: Getty Images</p>'+pic+'</div>'),'');
+ assert.equal(parsePibPhoto('<div id="pibReleaseBody">'+pic.replace('static.pib.gov.in','other.example.org')+'</div>'),'');
+ assert.equal(parsePibPhoto('<div id="pibReleaseBody"><blockquote>'+pic+'</blockquote></div>'),'');
+ assert.equal(parsePibPhoto('<div id="pibReleaseBody">'+pic.replace('400px','20px')+'</div>'),'');
+});
