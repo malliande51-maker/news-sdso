@@ -23,7 +23,17 @@ async function handle(req:Request,env:Env,ctx:ExecutionContext):Promise<Response
  const url=new URL(req.url),path=url.pathname,base=site(env),db=env.DB;
  const method=req.method;
  if(path==='/styles.css'||path==='/client.js'||path==='/favicon.svg'||path.startsWith('/fonts/'))return env.ASSETS.fetch(req);
- if(path.startsWith('/media/')){if(!env.MEDIA)return response('Not found',404,'text/plain');const key=decodeURIComponent(path.slice(7));if(!/^[a-f0-9-]{36}$/.test(key))return response('Not found',404,'text/plain');const img=await env.MEDIA.get(key);return img?response(img.body,200,img.httpMetadata?.contentType||'application/octet-stream',{'Cache-Control':'public,max-age=31536000,immutable'}):response('Not found',404,'text/plain')}
+ if(path.startsWith('/media/')){
+ if(!['GET','HEAD'].includes(method))return response('Method not allowed',405,'text/plain');
+ const key=decodeURIComponent(path.slice(7));if(!/^[a-f0-9-]{36}$/.test(key))return response('Not found',404,'text/plain');
+ const m=await one<{mime:string;is_public:number}>(db,"SELECT m.mime,EXISTS(SELECT 1 FROM articles a WHERE a.media_id=m.id AND a.status='published' AND a.published_at<=?) is_public FROM media m WHERE m.object_key=?",iso(),key);
+ if(!m||!['image/jpeg','image/png','image/webp','image/avif'].includes(m.mime)||(!m.is_public&&!await currentUser(req,env)))return response('Not found',404,'text/plain',{'Cache-Control':'private,no-store'});
+ const headers={'Cache-Control':m.is_public?'public,max-age=300':'private,no-store'};
+ if(env.MEDIA){const img=await env.MEDIA.get(key);if(img)return response(method==='HEAD'?null:img.body,200,m.mime,headers);}
+ if(!await one(db,"SELECT name FROM sqlite_master WHERE type='table' AND name='media_blobs'"))return response('Not found',404,'text/plain');
+ const img=await one<{bytes:number[]|ArrayBuffer}>(db,'SELECT bytes FROM media_blobs WHERE object_key=?',key);
+ return img?response(method==='HEAD'?null:new Uint8Array(img.bytes instanceof ArrayBuffer?img.bytes:Uint8Array.from(img.bytes).buffer),200,m.mime,headers):response('Not found',404,'text/plain');
+ }
  if(path==='/robots.txt')return response('User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /search/\nDisallow: /api/\nSitemap: '+base+'/sitemap.xml\nSitemap: '+base+'/news-sitemap.xml\n',200,'text/plain; charset=utf-8');
  if(path==='/ads.txt'){const id=env.ADSENSE_PUBLISHER_ID||'';return response(/^pub-\d{16}$/.test(id)?'google.com, '+id+', DIRECT, f08c47fec0942fa0\n':'# AdSense publisher ID not configured.\n',200,'text/plain; charset=utf-8')}
  if(path==='/sitemap.xml'||path==='/news-sitemap.xml')return sitemaps(env,path);
