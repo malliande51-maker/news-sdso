@@ -1,5 +1,5 @@
-import {type Env,type Source,type Incoming,canonical,parseFeed,normalize,similarity,classify,rows,iso,cutoff,safeUrl,istDay,translationEligible,savedTranslation,checkTranslation,type TranslationRecord} from './core.ts';
-import {officialSources,PMO_LIST,PMO_HOME,PIB_EN_LIST,PIB_TE_LIST,parsePmoLatest,pibListUrls,parsePibRelease,type OfficialItem} from './official-feeds.ts';
+import {type Env,type Source,type Incoming,canonical,parseFeed,normalize,similarity,classify,rows,iso,cutoff,safeUrl,istDay,translationEligible,savedTranslation,checkTranslation,type TranslationRecord,pibPhotoSource} from './core.ts';
+import {officialSources,PMO_LIST,PMO_HOME,PIB_EN_LIST,PIB_TE_LIST,parsePmoLatest,pibListUrls,parsePibRelease,parsePibPhoto,type OfficialItem} from './official-feeds.ts';
 // Follow only HTTPS redirects within the approved publisher's host (www alias allowed).
 // Never automatically follow a redirect to an unrelated domain or an unsafe URL.
 export async function fetchApprovedFeed(url:string,headers:Record<string,string>,fetcher:typeof fetch=fetch){
@@ -92,6 +92,21 @@ export async function translateHeadlines(env:Env){
   return translationStatus(db,completed+' Telugu headline(s) saved; '+skipped+' skipped by validation'+(skipped?' ('+Object.entries(reasons).map(([reason,count])=>reason+': '+count).join(', ')+')':'')+'; '+used+'/'+DAILY_TRANSLATIONS+' daily calls');
  }finally{await db.prepare("DELETE FROM site_settings WHERE key='translation_te_lease' AND value=?").bind(leaseUntil).run()}
 }
+// Backfill existing articles and new releases in small batches; no paid storage or AI required.
+async function collectSourcePhotos(db:D1Database){
+ const candidates=await rows<Incoming>(db,"SELECT i.*,s.url source_url,s.terms_url source_terms_url FROM incoming i JOIN rss_sources s ON s.id=i.source_id LEFT JOIN site_settings p ON p.key='source_photo_v1:'||i.id WHERE s.enabled=1 AND s.mode='links' AND s.license_note<>'' AND s.url IN (?,?) AND i.status<>'rejected' AND i.category NOT IN ('politics','health','business') AND i.original_published>=? AND i.original_published<=? AND (p.value IS NULL OR (json_valid(p.value) AND coalesce(json_extract(p.value,'$.retry_at'),'9999')<=?)) ORDER BY i.original_published DESC LIMIT 4",PIB_EN_LIST,PIB_TE_LIST,cutoff(168),iso(),iso());
+ for(const item of candidates){
+  if(!pibPhotoSource(item))continue;
+  let image='';
+  try{
+   const html=await officialHtml(item.original_url,{'User-Agent':'NewsSDSO/1.0 (editorial photo reader)'});
+   const release=parsePibRelease(html,item.original_url);
+   // Same headline and publication timestamp prevent incorrect association.
+   if(release?.headline===item.headline&&release.published===item.original_published)image=parsePibPhoto(html);
+  }catch(e){console.warn('Official photo lookup',String(e).slice(0,160))}
+  await setTranslationSetting(db,'source_photo_v1:'+item.id,JSON.stringify({url:item.original_url,source:item.source_url,original:item.headline,image,updated_at:iso(),...(!image?{retry_at:new Date(Date.now()+12*3600000).toISOString()}: {})}));
+ }
+}
 export async function ingest(env:Env){
  const db=env.DB,now=iso(),leaseValue=new Date(Date.now()+240000).toISOString();
  // Acquire a D1 lease to prevent overlapping scheduled/manual fetches.
@@ -138,6 +153,8 @@ export async function ingest(env:Env){
  await db.prepare("DELETE FROM rate_limits WHERE expires<?").bind(Date.now()).run();
  // Translation errors must never stop RSS ingestion or the public news website.
  try{await translateHeadlines(env)}catch(e){console.error('Headline translation',String(e))}
+ try{await collectSourcePhotos(db)}catch(e){console.error('News photos',String(e))}
+ await db.prepare("DELETE FROM site_settings WHERE key LIKE 'source_photo_v1:%' AND json_valid(value) AND json_extract(value,'$.updated_at')<?").bind(cutoff(24*8)).run();
  // Only delete our own expired cache and old usage records.
  await db.prepare("DELETE FROM site_settings WHERE key LIKE 'headline_te_v1:%' AND json_valid(value) AND json_extract(value,'$.updated_at')<?").bind(cutoff(24*8)).run();
  await db.prepare("DELETE FROM site_settings WHERE key LIKE 'translation_te_budget:%' AND key<?").bind('translation_te_budget:'+new Date(Date.now()-7*86400000).toISOString().slice(0,10)).run();
