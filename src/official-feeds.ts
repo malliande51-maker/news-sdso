@@ -1,6 +1,6 @@
 // Fixed, public publisher endpoints only. No authenticated scraping or arbitrary HTML discovery.
 // Dates are preserved at the precision of the original source, never the fetch time.
-import {canonical,plain,istDay,dateOnly} from './core.ts';
+import {canonical,plain,istDay,dateOnly,pibPhotoUrl} from './core.ts';
 export const PMO_LIST='https://www.pmindia.gov.in/te/%E0%B0%A4%E0%B0%BE%E0%B0%9C%E0%B0%BE-%E0%B0%B8%E2%80%8C%E0%B0%AE%E0%B0%BE%E0%B0%9A%E0%B0%BE%E0%B0%B0%E0%B0%82/';
 export const PMO_HOME='https://www.pmindia.gov.in/te/';
 export const PIB_EN_LIST='https://www.pib.gov.in/allRel.aspx?lang=1&reg=1';
@@ -77,4 +77,23 @@ export function parsePibRelease(html:string,url:string,now=Date.now()):OfficialI
  const timestamp=Date.parse(day+'T'+String(hours).padStart(2,'0')+':'+d[5]+':00+05:30');
  if(!Number.isFinite(timestamp)||timestamp>now)return null;
  return {url,headline:headline.slice(0,350),description:'',published:new Date(timestamp).toISOString()};
+}
+
+// Extract only images INSIDE the exact release body, never social preview, headers or embeds.
+export function parsePibPhoto(html:string){
+ const start=/<div\b[^>]*\bid\s*=\s*["']pibReleaseBody["'][^>]*>/i.exec(html);
+ if(!start)return '';
+ const rest=html.slice(start.index+start[0].length);let depth=1,end=-1;
+ for(const tag of rest.matchAll(/<\/?div\b[^>]*>/gi)){depth+=tag[0].startsWith('</')?-1:1;if(!depth){end=tag.index!;break}}
+ if(end<0)return '';
+ const body=rest.slice(0,end).replace(/<(script|style|iframe|blockquote)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'').replace(/<!--[\s\S]*?-->/g,'');
+ // Obvious third-party licensing or agency photo credit requires human review instead.
+ if(/(?:photo|image|picture)\s*(?:credit|courtesy|source)\s*[:–-]|(?:getty images|copyright holder|all rights reserved|photo by|image by)/i.test(htmlText(body)))return '';
+ for(const tag of body.matchAll(/<img\b[^>]*>/gi)){
+  const src=/\ssrc\s*=\s*["']([^"']+)["']/i.exec(tag[0]);if(!src)continue;
+  const size=[...tag[0].matchAll(/(?:width|height)\s*(?:=\s*["']?|:\s*)(\d+)\s*(?:px|["' ;])/gi)].map(x=>Number(x[1]));
+  if(size.some(n=>n<180))continue;
+  const url=pibPhotoUrl(htmlText(src[1]));if(url)return url;
+ }
+ return '';
 }
