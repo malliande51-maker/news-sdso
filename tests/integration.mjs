@@ -58,11 +58,11 @@ res=await post('/admin/action',{action:'unpublish',id:'1'},cookie);assert.equal(
 const old=new Date(Date.now()-72*3600000).toISOString();sql.prepare("UPDATE articles SET status='published',published_at=? WHERE id=1").run(old);assert.ok(!(await check('/news-sitemap.xml',200,'urlset')).includes('demo-test'));assert.ok(!(await check('/latest-news/',200)).includes('DEMO test article'));
 // Run the actual scheduled handler with mocked publisher HTML and the auto-registered sources.
 // No demo content or mock network response is used in production.
-assert.equal(sql.prepare("SELECT count(*) n FROM rss_sources WHERE url LIKE 'https://www.pib.gov.in/allRel.aspx%' OR url LIKE 'https://www.pmindia.gov.in/te/%'").get().n,3);
+assert.equal(sql.prepare("SELECT count(*) n FROM rss_sources WHERE url LIKE 'https://www.pib.gov.in/allRel.aspx%' OR url LIKE 'https://www.pmindia.gov.in/te/%'").get().n,7);
 sql.prepare("UPDATE rss_sources SET enabled=0").run();
-sql.prepare("UPDATE rss_sources SET name='PIB English - అధికారిక ప్రకటనలు' WHERE url LIKE 'https://www.pib.gov.in/allRel.aspx?lang=1&%'" ).run();
+sql.prepare("UPDATE rss_sources SET name='PIB English - అధికారిక ప్రకటనలు' WHERE url='https://www.pib.gov.in/allRel.aspx?lang=1&reg=1'" ).run();
 sql.prepare("UPDATE rss_sources SET name='PM India Telugu - అధికారిక ప్రకటనలు' WHERE url LIKE 'https://www.pmindia.gov.in/te/%'" ).run();
-sql.prepare("UPDATE rss_sources SET enabled=1,mode='links',next_attempt=NULL,last_attempt=NULL WHERE url LIKE 'https://www.pmindia.gov.in/te/%' OR url LIKE 'https://www.pib.gov.in/allRel.aspx?lang=1%'").run();
+sql.prepare("UPDATE rss_sources SET enabled=1,mode='links',next_attempt=NULL,last_attempt=NULL WHERE url LIKE 'https://www.pmindia.gov.in/te/%' OR url='https://www.pib.gov.in/allRel.aspx?lang=1&reg=1'").run();
 const testPhoto='https://static.pib.gov.in/WriteReadData/userfiles/image/2026/dec/DEMO-event.jpeg';
 const istDayLabel=new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}).format(new Date());
 const oldFetch=globalThis.fetch;
@@ -89,7 +89,7 @@ assert.ok(!(await check('/andhra-pradesh/',200)).includes('DEMO Andhra Pradesh n
 const officialHome=await check('/',200,'DEMO తెలంగాణ సమాచారం');
 assert.ok(officialHome.includes('class="source-card'));
 assert.ok(officialHome.includes('category-directory'));
-assert.ok(!officialHome.includes('ఈ విభాగంలో ప్రస్తుతం ప్రచురించిన వార్తలు లేవు.'));
+assert.ok(officialHome.includes('అధికారిక ప్రాంతీయ వార్తా మూలాలు'));
 const health=await request('/admin/dashboard',{headers:{Cookie:cookie}});
 assert.equal(health.status,200);
 const healthHtml=await health.text();
@@ -105,7 +105,7 @@ globalThis.fetch=officialFetch;
 const before=sql.prepare("SELECT headline,original_published,original_url FROM incoming WHERE headline='DEMO Andhra Pradesh notice'").get();
 // Previously rejected v1 records should be immediately retried; admin-only manual action.
 const oldItem=sql.prepare("SELECT id,headline,original_url FROM incoming WHERE headline='DEMO Andhra Pradesh notice'").get();
-const src=sql.prepare("SELECT url FROM rss_sources WHERE url LIKE 'https://www.pib.gov.in/allRel.aspx?lang=1%'").get();
+const src=sql.prepare("SELECT url FROM rss_sources WHERE url='https://www.pib.gov.in/allRel.aspx?lang=1&reg=1'").get();
 sql.prepare("INSERT INTO site_settings(key,value) VALUES(?,?)").run('headline_te_v1:'+oldItem.id,JSON.stringify({original:oldItem.headline,url:oldItem.original_url,source:src.url,text:'',updated_at:now,retry_at:new Date(Date.now()+12*3600000).toISOString()}));
 assert.equal((await post('/admin/action',{action:'translate-feeds'})).status,303);
 assert.equal(aiCalls,0);
@@ -137,7 +137,7 @@ const native=await check('/telangana/',200,'DEMO తెలంగాణ సమా
 assert.ok(native.includes('href="https://www.pmindia.gov.in/te/news_updates/demo-telangana/"'));
 assert.ok(!native.includes('translate.google.com/translate?'));
 const aiHealth=await request('/admin/dashboard',{headers:{Cookie:cookie}});const aiHtml=await aiHealth.text();assert.ok(aiHtml.includes('1 Telugu headline(s) saved')&&aiHtml.includes('Translate now'));
-const sourceId=sql.prepare("SELECT id FROM rss_sources WHERE url LIKE 'https://www.pib.gov.in/allRel.aspx?lang=1%'").get().id;
+const sourceId=sql.prepare("SELECT id FROM rss_sources WHERE url='https://www.pib.gov.in/allRel.aspx?lang=1&reg=1'").get().id;
 // Disabled or review sources must not leak their translated headlines.
 sql.prepare("UPDATE rss_sources SET mode='review' WHERE id=?").run(sourceId);
 assert.ok(!(await check('/',200)).includes('ఆంధ్రప్రదేశ్ అధికారిక ప్రకటన'));
@@ -161,3 +161,11 @@ await check('/',200,'ఆంధ్రప్రదేశ్ అధికారి�
 assert.ok(sql.prepare("SELECT value FROM site_settings WHERE key='translation_te_pause'").get());
 console.log('PASS: AI translation caching, original dates and links, source and sensitivity gates, numeral validation, graceful AI failure.');
 console.log('PASS: all public category/district routes, policy routes, admin authentication and all admin sections, author creation, publication/unpublication, SSR article metadata, search, sitemap, API, feed ingestion, duplicate prevention, old-news exclusion, 404.');
+
+// Actual production regional registration and category presentation, with synthetic test fixtures only.
+const apSource=sql.prepare("SELECT id FROM rss_sources WHERE url='https://www.pib.gov.in/allRel.aspx?lang=46&reg=45'").get().id;
+sql.prepare("UPDATE rss_sources SET enabled=1,mode='links' WHERE id=?").run(apSource);
+const regionalHeadline='DEMO విశాఖపట్నంలో డిజిటల్ పరిశ్రమ అభివృద్ధి';
+sql.prepare("INSERT INTO incoming(source_id,original_url,normalized_title,headline,description,original_published,retrieved_at,category,confidence) VALUES(?,?,?,?,?,?,?,?,?)").run(apSource,'https://www.pib.gov.in/PressReleasePage.aspx?PRID=8765432',regionalHeadline,regionalHeadline,'',now,now,'andhra-pradesh/visakhapatnam',.8);
+for(const path of ['/','/andhra-pradesh/','/andhra-pradesh/visakhapatnam/','/technology/','/business/'])await check(path,200,regionalHeadline);
+console.log('PASS: regional source pack and multi-category Telugu news routing.');
