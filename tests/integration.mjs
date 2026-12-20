@@ -28,31 +28,31 @@ res=await post('/admin/action',{action:'save-author',name:'DEMO test author',bio
 res=await post('/admin/action',{action:'save-article',headline:'DEMO test article',slug:'demo-test',summary:'DEMO only',body:'DEMO test article content. This fixture exists only inside an in-memory test database and must never be published to production.',category:'national',author_id:'1',decision:'published',verified:'on',publisher:'DEMO source',source_url:'https://example.org/demo'},cookie);assert.equal(res.status,303,await res.clone().text());
 await check('/national/demo-test/',200,'NewsArticle');await check('/news-sitemap.xml',200,'DEMO test article');await check('/search/?q=DEMO',200,'DEMO test article');await check('/api/news',200,'demo-test');
 const now=new Date().toISOString();
-const orig=globalThis.fetch;globalThis.fetch=async()=>new Response('<rss version="2.0"><channel><item><title>DEMO feed item</title><link>https://example.org/feed-item</link><description>DEMO fixture</description><pubDate>'+now+'</pubDate></item></channel></rss>',{headers:{'Content-Type':'application/xml'}});
+const orig=globalThis.fetch;globalThis.fetch=async()=>new Response('<rss version="2.0"><channel><item><title>DEMO తెలుగు వార్తా సమాచారం</title><link>https://example.org/feed-item</link><description>DEMO fixture</description><pubDate>'+now+'</pubDate></item></channel></rss>',{headers:{'Content-Type':'application/xml'}});
 await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));
 await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));globalThis.fetch=orig;
 assert.equal(sql.prepare('SELECT count(*) n FROM incoming').get().n,1);assert.equal(sql.prepare('SELECT original_published FROM incoming').get().original_published,now);
-assert.equal(sql.prepare("SELECT count(*) n FROM articles WHERE headline='DEMO feed item'").get().n,0);
+assert.equal(sql.prepare("SELECT count(*) n FROM articles WHERE headline='DEMO తెలుగు వార్తా సమాచారం'").get().n,0);
 await check('/',200,'DEMO test article');
 // Licensed link display is separate from public articles; dates and rejected/sensitive stories stay guarded.
 sql.prepare("UPDATE rss_sources SET mode='links',name='Factly Telugu' WHERE enabled=1").run();
 const linkPage=await check('/',200,'తాజా లింకులు');
-assert.ok(linkPage.includes('DEMO feed item')&&linkPage.includes('CC BY 4.0'));
+assert.ok(linkPage.includes('DEMO తెలుగు వార్తా సమాచారం')&&linkPage.includes('CC BY 4.0'));
 assert.ok(linkPage.includes('href="https://example.org/feed-item" target="_blank" rel="noopener noreferrer"'));
 assert.ok(!(await check('/news-sitemap.xml',200)).includes('feed-item'));
 const incomingId=sql.prepare('SELECT id FROM incoming LIMIT 1').get().id;
 sql.prepare("UPDATE incoming SET category='health' WHERE id=?").run(incomingId);
-assert.ok(!(await check('/',200)).includes('DEMO feed item'));
+assert.ok(!(await check('/',200)).includes('DEMO తెలుగు వార్తా సమాచారం'));
 sql.prepare("UPDATE incoming SET category='national',original_published=? WHERE id=?").run(new Date(Date.now()-49*3600000).toISOString(),incomingId);
-const archivePage=await check('/',200,'DEMO feed item');
+const archivePage=await check('/',200,'DEMO తెలుగు వార్తా సమాచారం');
 assert.ok(!archivePage.includes('class="source-ribbon"'));
-await check('/national/',200,'DEMO feed item');
-assert.ok(!(await check('/latest-news/',200)).includes('DEMO feed item'));
-assert.ok(!(await check('/trending/',200)).includes('DEMO feed item'));
+await check('/national/',200,'DEMO తెలుగు వార్తా సమాచారం');
+assert.ok(!(await check('/latest-news/',200)).includes('DEMO తెలుగు వార్తా సమాచారం'));
+assert.ok(!(await check('/trending/',200)).includes('DEMO తెలుగు వార్తా సమాచారం'));
 sql.prepare("UPDATE incoming SET original_published=? WHERE id=?").run(new Date(Date.now()-8*24*3600000).toISOString(),incomingId);
-assert.ok(!(await check('/',200)).includes('DEMO feed item'));
+assert.ok(!(await check('/',200)).includes('DEMO తెలుగు వార్తా సమాచారం'));
 sql.prepare("UPDATE incoming SET original_published=?,status='rejected' WHERE id=?").run(now,incomingId);
-assert.ok(!(await check('/',200)).includes('DEMO feed item'));
+assert.ok(!(await check('/',200)).includes('DEMO తెలుగు వార్తా సమాచారం'));
 
 res=await post('/admin/action',{action:'unpublish',id:'1'},cookie);assert.equal(res.status,303);await check('/national/demo-test/',404,'404');
 const old=new Date(Date.now()-72*3600000).toISOString();sql.prepare("UPDATE articles SET status='published',published_at=? WHERE id=1").run(old);assert.ok(!(await check('/news-sitemap.xml',200,'urlset')).includes('demo-test'));assert.ok(!(await check('/latest-news/',200)).includes('DEMO test article'));
@@ -84,7 +84,7 @@ globalThis.fetch=oldFetch;
 assert.equal(sql.prepare("SELECT count(*) n FROM incoming WHERE headline LIKE 'DEMO తెలంగాణ%' OR headline='DEMO Andhra Pradesh notice'").get().n,2);
 assert.match(sql.prepare("SELECT original_published FROM incoming WHERE headline LIKE 'DEMO తెలంగాణ%'").get().original_published,/^\d{4}-\d{2}-\d{2}$/);
 await check('/telangana/',200,'DEMO తెలంగాణ సమాచారం');
-await check('/andhra-pradesh/',200,'DEMO Andhra Pradesh notice');
+assert.ok(!(await check('/andhra-pradesh/',200)).includes('DEMO Andhra Pradesh notice'));
 const officialHome=await check('/',200,'DEMO తెలంగాణ సమాచారం');
 assert.ok(officialHome.includes('class="source-card'));
 assert.ok(officialHome.includes('category-directory'));
@@ -97,12 +97,20 @@ assert.equal(sql.prepare("SELECT count(*) n FROM articles WHERE headline LIKE 'D
 // Workers AI calls are mocked, so tests never consume live AI credits or publish test data.
 let aiCalls=0;
 env.AI={run:async(model,input)=>{
- assert.equal(model,'@cf/google/gemma-4-26b-a4b-it');assert.equal(input.max_completion_tokens,300);
- aiCalls++;return {choices:[{message:{content:'ఆంధ్రప్రదేశ్ అధికారిక ప్రకటన'}}]};
+ assert.equal(model,'@cf/ai4bharat/indictrans2-en-indic-1B');assert.equal(input.target_language,'tel_Telu');assert.equal(input.text,'DEMO Andhra Pradesh notice');
+ aiCalls++;return {translations:['ఆంధ్రప్రదేశ్ అధికారిక ప్రకటన']};
 }};
 globalThis.fetch=officialFetch;
 const before=sql.prepare("SELECT headline,original_published,original_url FROM incoming WHERE headline='DEMO Andhra Pradesh notice'").get();
-await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));
+// Previously rejected v1 records should be immediately retried; admin-only manual action.
+const oldItem=sql.prepare("SELECT id,headline,original_url FROM incoming WHERE headline='DEMO Andhra Pradesh notice'").get();
+const src=sql.prepare("SELECT url FROM rss_sources WHERE url LIKE 'https://www.pib.gov.in/allRel.aspx?lang=1%'").get();
+sql.prepare("INSERT INTO site_settings(key,value) VALUES(?,?)").run('headline_te_v1:'+oldItem.id,JSON.stringify({original:oldItem.headline,url:oldItem.original_url,source:src.url,text:'',updated_at:now,retry_at:new Date(Date.now()+12*3600000).toISOString()}));
+assert.equal((await post('/admin/action',{action:'translate-feeds'})).status,303);
+assert.equal(aiCalls,0);
+const manual=await post('/admin/action',{action:'translate-feeds'},cookie);
+assert.equal(manual.status,303);
+assert.match(decodeURIComponent(manual.headers.get('location')),/1 Telugu headline/);
 await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));
 globalThis.fetch=oldFetch;
 assert.equal(aiCalls,1,'eligible official headline translated once; existing native Telugu not translated');
@@ -111,7 +119,7 @@ const translated=await check('/andhra-pradesh/',200,'ఆంధ్రప్రద
 assert.ok(translated.includes('AI తెలుగు అనువాదం'));
 assert.ok(translated.includes('DEMO Andhra Pradesh notice'));
 assert.ok((await check('/',200,'ఆంధ్రప్రదేశ్ అధికారిక ప్రకటన')).includes('AI తెలుగు అనువాదం'));
-const aiHealth=await request('/admin/dashboard',{headers:{Cookie:cookie}});assert.ok((await aiHealth.text()).includes('1 Telugu headline(s) saved'));
+const aiHealth=await request('/admin/dashboard',{headers:{Cookie:cookie}});const aiHtml=await aiHealth.text();assert.ok(aiHtml.includes('1 Telugu headline(s) saved')&&aiHtml.includes('Translate now'));
 const sourceId=sql.prepare("SELECT id FROM rss_sources WHERE url LIKE 'https://www.pib.gov.in/allRel.aspx?lang=1%'").get().id;
 // Disabled or review sources must not leak their translated headlines.
 sql.prepare("UPDATE rss_sources SET mode='review' WHERE id=?").run(sourceId);
@@ -121,16 +129,18 @@ sql.prepare("UPDATE rss_sources SET mode='links' WHERE id=?").run(sourceId);
 const makeItem=(headline,slug)=>sql.prepare("INSERT INTO incoming(source_id,original_url,normalized_title,headline,description,original_published,retrieved_at,category,confidence) VALUES(?,?,?,?,?,?,?,?,?)").run(sourceId,'https://www.pib.gov.in/PressReleasePage.aspx?PRID='+slug,headline.toLowerCase(),headline,'',now,now,'national',.8);
 makeItem('DEMO science event with 10 exhibits','7654321');
 makeItem('DEMO election campaign notice','7654322');
-env.AI={run:async()=>{aiCalls++;return {response:'విజ్ఞాన ప్రదర్శనలో 20 అంశాలు'}}};
+env.AI={run:async()=>{aiCalls++;return {translations:['విజ్ఞాన ప్రదర్శనలో 20 అంశాలు']}}};
 globalThis.fetch=officialFetch;await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));globalThis.fetch=oldFetch;
 assert.equal(aiCalls,2,'sensitive headline not sent; invalid numeral change withheld');
 assert.ok(!(await check('/',200)).includes('విజ్ఞాన ప్రదర్శనలో 20 అంశాలు'));
-assert.ok((await check('/',200)).includes('DEMO science event with 10 exhibits'));
+assert.ok(!(await check('/',200)).includes('DEMO science event with 10 exhibits'));
+assert.ok((await (await request('/admin/dashboard',{headers:{Cookie:cookie}})).text()).includes('numeric facts differ'));
 // Service failure keeps existing links live.
 makeItem('DEMO new scientific conference','7654323');
 env.AI={run:async()=>{aiCalls++;throw Error('mock AI unavailable')}};
 globalThis.fetch=officialFetch;await worker.scheduled({},env,ctx);await Promise.all(pending.splice(0));globalThis.fetch=oldFetch;
-assert.equal(aiCalls,3);await check('/',200,'DEMO new scientific conference');
+assert.equal(aiCalls,3);assert.ok(!(await check('/',200)).includes('DEMO new scientific conference'));
+await check('/',200,'ఆంధ్రప్రదేశ్ అధికారిక ప్రకటన');
 assert.ok(sql.prepare("SELECT value FROM site_settings WHERE key='translation_te_pause'").get());
 console.log('PASS: AI translation caching, original dates and links, source and sensitivity gates, numeral validation, graceful AI failure.');
 console.log('PASS: all public category/district routes, policy routes, admin authentication and all admin sections, author creation, publication/unpublication, SSR article metadata, search, sitemap, API, feed ingestion, duplicate prevention, old-news exclusion, 404.');

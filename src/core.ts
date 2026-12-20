@@ -49,7 +49,7 @@ export async function getCategories(db:D1Database){return rows<Category>(db,'SEL
 export async function publicArticles(db:D1Database,category='',limit=20,offset=0,latest=false){return rows<Article>(db,selectArticle+' WHERE '+publicWhere+(category?' AND (a.category=? OR a.category LIKE ?)':'')+(latest?' AND a.published_at>=?':'')+' ORDER BY a.published_at DESC LIMIT ? OFFSET ?',iso(),...(category?[category,category+'/%']:[]),...(latest?[cutoff(24)]:[]),limit,offset)}
 // Translate short attributed first-party headline links only; do not translate ND-licensed or review-only feeds.
 export const hasTelugu=(s:string)=>/[\u0c05-\u0c39]/u.test(s);
-const riskyHeadline=/\b(election|politic(?:al|s)?|party|campaign|vote|alleg(?:ation|ed)|accus(?:ation|ed)|arrest|crime|murder|kill(?:ed|ing)?|death|injur(?:y|ed)|attack|bomb|war|terror|violence|suicide|disaster|earthquake|flood|cyclone|warning|emergency|evacuat(?:ion|e)|disease|health|medical|medicine|doctor|hospital|vaccine|treatment|stock|share price|invest(?:ment|ing)?|financial advice|loan|banking|interest rate|fraud|scam|court|judg(?:e|ment)|legal|lawsuit)\b/i;
+const riskyHeadline=/\b(elections?|politic(?:al|s)?|part(?:y|ies)|campaign|vote|alleg(?:ation|ed)|accus(?:ation|ed)|arrest|crime|murder|kill(?:ed|ing)?|deaths?|fatal(?:ity|ities)?|casualt(?:y|ies)|loss of lives|mishap|injur(?:y|ed)|attack|bomb|war|terror|violence|suicide|disaster|earthquake|flood|cyclone|warning|emergency|evacuat(?:ion|e)|disease|health|medical|medicine|doctor|hospital|vaccine|treatment|stock|share price|invest(?:ment|ing)?|financial advice|loan|banking|interest rate|fraud|scam|court|judg(?:e|ment)|legal|lawsuit)\b/i;
 export function translationEligible(item:Incoming){
  if(!item.source_url||!item.source_terms_url||!safeUrl(item.source_terms_url)||!item.publisher||!item.headline||hasTelugu(item.headline)||!/[a-z]{3}/i.test(item.headline)||riskyHeadline.test(item.headline+' '+item.description)||['politics','health','business','viral'].includes(item.category))return false;
  try{const source=new URL(item.source_url),article=new URL(item.original_url);
@@ -60,21 +60,23 @@ export function translationEligible(item:Incoming){
   return pibPolicy||(item.publisher==='NASA Science and Technology'&&nasa(source)&&nasa(article)&&!/(third.party|guest contributor)/i.test(item.headline+' '+item.description));
  }catch{return false}
 }
-export type TranslationRecord={original:string;url:string;source:string;text:string;updated_at:string;retry_at?:string};
+export type TranslationRecord={original:string;url:string;source:string;text:string;updated_at:string;retry_at?:string;attempt_version?:number;failure?:string};
 export function savedTranslation(item:Incoming):TranslationRecord|null{
  try{const t=JSON.parse(item.translation_record||'null') as TranslationRecord|null;
   return t&&t.original===item.headline&&t.url===item.original_url&&t.source===item.source_url&&typeof t.text==='string'?t:null;
  }catch{return null}
 }
 export function displayHeadline(item:Incoming){return item.headline_te||item.headline}
-export function validTranslation(original:string,text:unknown):string{
- if(typeof text!=='string')return '';
- const v=text.trim().replace(/^["“]|["”]$/g,'').trim();
- if(v.length<8||v.length>430||v.length>original.length*3+40||/[<>\n\r]|https?:|\bSKIP\b/i.test(v)||!/^[\u0c00-\u0c7f\x20-\x7e\u2013-\u201f\u2026₹]+$/u.test(v))return '';
+// Validation checks script, structure and numeric facts; it is not a substitute for editorial verification.
+export function checkTranslation(original:string,text:unknown):{text:string;reason:string}{
+ if(typeof text!=='string'||!text.trim())return {text:'',reason:'empty or unrecognized response'};
+ const v=text.normalize('NFC').trim().replace(/^["“]|["”]$/g,'').trim();
+ if(v.length<8||v.length>430||v.length>original.length*3+40||/[<>\n\r]|https?:|\bSKIP\b/i.test(v)||!/^[\u0c00-\u0c7f\x20-\x7e\u200c\u200d\u2010-\u201f\u2026\u00a0₹]+$/u.test(v))return {text:'',reason:'unexpected format or length'};
  const letters=v.match(/\p{L}/gu)||[],te=letters.filter(c=>hasTelugu(c)).length;
- if(te<5||te/Math.max(letters.length,1)<.6)return '';
- const numbers=(x:string)=>x.replace(/[౦౧౨౩౪౫౬౭౮౯]/g,d=>String('౦౧౨౩౪౫౬౭౮౯'.indexOf(d))).replace(/(?<=\d),(?=\d)/g,'').match(/\d+(?:\.\d+)?/g)||[];
- if(JSON.stringify(numbers(original))!==JSON.stringify(numbers(v)))return '';
- return v;
+ if(te<5||te/Math.max(letters.length,1)<.6)return {text:'',reason:'not enough Telugu text'};
+ const numbers=(x:string)=>(x.replace(/[౦౧౨౩౪౫౬౭౮౯]/g,d=>String('౦౧౨౩౪౫౬౭౮౯'.indexOf(d))).replace(/(?<=\d),(?=\d)/g,'').match(/\d+(?:\.\d+)?/g)||[]).sort();
+ if(JSON.stringify(numbers(original))!==JSON.stringify(numbers(v)))return {text:'',reason:'numeric facts differ'};
+ return {text:v,reason:''};
 }
-export async function publicLinks(db:D1Database,category='',limit=12,ageHours=24){const items=await rows<Incoming>(db,"SELECT i.*,s.name publisher,s.url source_url,s.terms_url source_terms_url,t.value translation_record FROM incoming i JOIN rss_sources s ON s.id=i.source_id LEFT JOIN site_settings t ON t.key='headline_te_v1:'||i.id WHERE s.enabled=1 AND s.mode='links' AND s.license_note<>'' AND i.status<>'rejected' AND i.category NOT IN ('politics','health','business') AND ((length(i.original_published)>10 AND i.original_published>=? AND i.original_published<=?) OR (length(i.original_published)=10 AND i.original_published>=? AND i.original_published<=?))"+(category?' AND (i.category=? OR i.category LIKE ?)':'')+" ORDER BY i.original_published DESC LIMIT ?",cutoff(Math.max(1,Math.min(168,ageHours))),iso(),istDay(Date.now()-Math.max(0,Math.min(6,Math.floor(ageHours/24)-1))*86400000),istDay(),...(category?[category,category+'/%']:[]),limit);return items.map(i=>{const record=savedTranslation(i);return {...i,headline_te:translationEligible(i)&&record?validTranslation(i.headline,record.text)||undefined:undefined}})}
+export function validTranslation(original:string,text:unknown):string{return checkTranslation(original,text).text}
+export async function publicLinks(db:D1Database,category='',limit=12,ageHours=24){const items=await rows<Incoming>(db,"SELECT i.*,s.name publisher,s.url source_url,s.terms_url source_terms_url,t.value translation_record FROM incoming i JOIN rss_sources s ON s.id=i.source_id LEFT JOIN site_settings t ON t.key='headline_te_v1:'||i.id WHERE s.enabled=1 AND s.mode='links' AND s.license_note<>'' AND i.status<>'rejected' AND i.category NOT IN ('politics','health','business') AND (i.headline GLOB '*[అ-హ]*' OR (json_valid(t.value) AND json_extract(t.value,'$.text')<>'')) AND ((length(i.original_published)>10 AND i.original_published>=? AND i.original_published<=?) OR (length(i.original_published)=10 AND i.original_published>=? AND i.original_published<=?))"+(category?' AND (i.category=? OR i.category LIKE ?)':'')+" ORDER BY i.original_published DESC LIMIT ?",cutoff(Math.max(1,Math.min(168,ageHours))),iso(),istDay(Date.now()-Math.max(0,Math.min(6,Math.floor(ageHours/24)-1))*86400000),istDay(),...(category?[category,category+'/%']:[]),Math.max(limit,100));return items.map(i=>{const record=savedTranslation(i);return {...i,headline_te:translationEligible(i)&&record?validTranslation(i.headline,record.text)||undefined:undefined}}).filter(i=>hasTelugu(displayHeadline(i))).slice(0,limit)}
