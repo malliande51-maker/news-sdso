@@ -37,10 +37,26 @@ export function parseFeed(raw:string){
    return {url,headline,description,published:Number.isFinite(time)&&time<=Date.now()+300000?new Date(time).toISOString():null}
  }).filter(i=>i.url&&i.headline)
 }
-const rules:[string,RegExp][]=[
- ['andhra-pradesh/visakhapatnam',/విశాఖ|vizag|visakhapatnam/i],['andhra-pradesh/vizianagaram',/విజయనగరం|vizianagaram/i],['telangana/hyderabad',/హైదరాబాద్|hyderabad/i],['andhra-pradesh',/ఆంధ్రప్రదేశ్|ఆంధ్ర ప్రదేశ్|andhra pradesh/i],['telangana',/తెలంగాణ|telangana/i],['sports',/క్రికెట్|క్రీడలు|cricket|football|sports/i],['education-jobs',/ఉద్యోగ|పరీక్ష|విద్య|exam|recruitment|admission/i],['technology',/టెక్నాలజీ|స్మార్ట్‌ఫోన్|artificial intelligence|technology/i],['health',/ఆరోగ్య|వైద్య|health|medical/i],['business',/స్టాక్ మార్కెట్|బ్యాంకింగ్|వ్యాపార|economy|banking/i],['cinema',/సినిమా|చిత్రం|cinema|film/i],['politics',/రాజకీయ|politics|election/i]
+// Geography and subject are independent: a Hyderabad technology report belongs to both.
+const regionRules:[string,RegExp][]=[
+ ['andhra-pradesh/vizianagaram',/విజయనగరం|విజయనగర|vizianagaram/i],['andhra-pradesh/visakhapatnam',/విశాఖ|vizag|visakhapatnam|పూడిమడక|pudimadaka/i],['andhra-pradesh/vijayawada',/విజయవాడ|vijayawada/i],['andhra-pradesh/guntur',/గుంటూరు|guntur/i],['andhra-pradesh/tirupati',/తిరుపతి|tirupati/i],['andhra-pradesh/rajahmundry',/రాజమండ్రి|రాజమహేంద్రవరం|rajahmundry|rajamahendravaram/i],['andhra-pradesh/kurnool',/కర్నూలు|kurnool/i],['andhra-pradesh/ananthapur',/అనంతపురం|ananthapur|anantapur/i],['andhra-pradesh/srikakulam',/శ్రీకాకుళం|srikakulam/i],['telangana/hyderabad',/హైదరాబాద్|hyderabad/i],['telangana/warangal',/వరంగల్|warangal/i],['telangana/karimnagar',/కరీంనగర్|karimnagar/i],['andhra-pradesh',/ఆంధ్రప్రదేశ్|ఆంధ్ర ప్రదేశ్|అమరావతి|శ్రీహరికోట|అనకాపల్లి|anakapalli|నెల్లూరు|nellore|కాకినాడ|kakinada|andhra pradesh|amaravati|amaravathi|sriharikota/i],['telangana',/తెలంగాణ|telangana|సికింద్రాబాద్|secunderabad|సంగారెడ్డి|sangareddy/i]
 ];
-export function classify(headline:string,description:string,fallback:string){const found=rules.find(([,re])=>re.test(headline+' '+description));return found?{category:found[0],confidence:0.8}:{category:fallback||'national',confidence:0.5}}
+const topicRules:[string,RegExp][]=[
+ ['sports',/క్రికెట్|క్రీడ|ఫుట్‌బాల్|చాంపియన్|ఖేలో ఇండియా|\b(?:cricket|football|sports?|khelo india|championship|athletics|badminton|hockey|tournament)\b/i],
+ ['education-jobs',/ఉద్యోగ|నియామక|పరీక్ష|విద్య|స్కాలర్‌షిప్|\b(?:exam|recruitment|admissions?|scholarship|education|university|employment|skilling)\b/i],
+ ['business',/స్టాక్ మార్కెట్|బ్యాంకింగ్|వ్యాపార|ఆర్థిక|పారిశ్రామిక|పరిశ్రమ|వాణిజ్య|ఎగుమత|దిగుమత|పెట్టుబడ|జీఎస్టీ|\b(?:economy|economic|banking|business|commerce|industry|industries|trade|exports?|imports?|manufacturing|msme|investment|gdp|gst|budget|finance|tariff)\b/i],
+ ['technology',/టెక్నాలజీ|సాంకేతిక|స్మార్ట్‌ఫోన్|డిజిటల్|అంతరిక్ష|ఉపగ్రహ|కృత్రిమ మేధ|\b(?:artificial intelligence|technology|science|scientific|digital|isro|nasa|satellite|space|semiconductor|electronics|software|innovation|robotics|cybersecurity)\b/i],
+ ['health',/ఆరోగ్య|వైద్య|\b(?:health|medical|hospital|vaccine)\b/i],['cinema',/సినిమా|చలనచిత్ర|చిత్ర పరిశ్రమ|\b(?:cinema|film|bollywood|tollywood|ott)\b/i],['politics',/రాజకీయ|ఎన్నిక|\b(?:politics|political|election)\b/i],['spirituality',/దేవాలయ|ఆలయ|వైకుంఠ|ఏకాదశి|గీత జయంతి|\b(?:temple|festival|gita jayanti|pilgrimage)\b/i],['lifestyle',/జీవనశైలి|పర్యాటక|\b(?:lifestyle|tourism|travel|food festival)\b/i],['international',/అంతర్జాతీయ|\b(?:united nations|international|bilateral|foreign affairs|global summit)\b/i]
+];
+export function classify(headline:string,description:string,fallback:string){
+ const text=headline+' '+description,found=regionRules.find(([,re])=>re.test(text))||topicRules.find(([,re])=>re.test(text));
+ return found?{category:found[0],confidence:0.8}:{category:fallback||'national',confidence:0.5}
+}
+export function linkCategories(item:Pick<Incoming,'category'|'headline'|'description'>){
+ const text=item.headline+' '+item.description;
+ return [...new Set([item.category,...regionRules.filter(([,re])=>re.test(text)).map(([c])=>c),...topicRules.filter(([,re])=>re.test(text)).map(([c])=>c)])];
+}
+export function matchesLinkCategory(item:Incoming,category:string){return !category||(!['health','politics'].includes(category)&&linkCategories(item).some(c=>c===category||c.startsWith(category+'/')))}
 export async function rows<T>(db:D1Database,sql:string,...args:unknown[]):Promise<T[]>{return (await db.prepare(sql).bind(...args).all<T>()).results}
 export async function one<T>(db:D1Database,sql:string,...args:unknown[]):Promise<T|null>{return db.prepare(sql).bind(...args).first<T>()}
 export const selectArticle='SELECT a.*, c.name category_name, au.name author_name,au.bio author_bio,m.object_key,m.alt,m.credit,m.license FROM articles a JOIN categories c ON c.slug=a.category LEFT JOIN authors au ON au.id=a.author_id LEFT JOIN media m ON m.id=a.media_id';
@@ -49,14 +65,29 @@ export async function getCategories(db:D1Database){return rows<Category>(db,'SEL
 export async function publicArticles(db:D1Database,category='',limit=20,offset=0,latest=false){return rows<Article>(db,selectArticle+' WHERE '+publicWhere+(category?' AND (a.category=? OR a.category LIKE ?)':'')+(latest?' AND a.published_at>=?':'')+' ORDER BY a.published_at DESC LIMIT ? OFFSET ?',iso(),...(category?[category,category+'/%']:[]),...(latest?[cutoff(24)]:[]),limit,offset)}
 // Translate short attributed first-party headline links only; do not translate ND-licensed or review-only feeds.
 export const hasTelugu=(s:string)=>/[\u0c05-\u0c39]/u.test(s);
-const riskyHeadline=/\b(elections?|politic(?:al|s)?|part(?:y|ies)|campaign|vote|alleg(?:ation|ed)|accus(?:ation|ed)|arrest|crime|murder|kill(?:ed|ing)?|deaths?|fatal(?:ity|ities)?|casualt(?:y|ies)|loss of lives|mishap|injur(?:y|ed)|attack|bomb|war|terror|violence|suicide|disaster|earthquake|flood|cyclone|warning|emergency|evacuat(?:ion|e)|disease|health|medical|medicine|doctor|hospital|vaccine|treatment|stock|share price|invest(?:ment|ing)?|financial advice|loan|banking|interest rate|fraud|scam|court|judg(?:e|ment)|legal|lawsuit)\b/i;
+const pibListPolicies=new Set(['https://www.pib.gov.in/allRel.aspx?lang=1&reg=1','https://www.pib.gov.in/allRel.aspx?lang=16&reg=5','https://www.pib.gov.in/allRel.aspx?lang=46&reg=45','https://www.pib.gov.in/allRel.aspx?lang=1&reg=45','https://www.pib.gov.in/allRel.aspx?lang=1&reg=5','https://www.pib.gov.in/allRel.aspx?lang=1&reg=48']);
+export function approvedPibLink(item:Incoming){
+ if(!pibListPolicies.has(item.source_url||'')||item.source_terms_url!=='https://www.pib.gov.in/ContentPage.aspx?lang=2&menuid=19&reg=48')return false;
+ try{const u=new URL(item.original_url);return u.origin==='https://www.pib.gov.in'&&u.pathname==='/PressReleasePage.aspx'&&/^\d{4,10}$/.test(u.searchParams.get('PRID')||'')}catch{return false}
+}
+// Business announcements are source-attributed factual information, never market tips or personal financial advice.
+export function safeBusinessLink(item:Incoming){
+ return approvedPibLink(item)&&!/(?:\b(?:stocks?|share prices?|buy|sell|trading|investment advice|recommendation|loans?|interest rates?|banking|insurance|guaranteed returns|fraud|scam|allegation)\b|స్టాక్|షేర్ ధర|ట్రేడింగ్|కొనండి|అమ్మండి|రుణం|వడ్డీ రేటు|బీమా|మోసం)/i.test(item.headline+' '+item.description);
+}
+export function publicLinkAllowed(item:Incoming){
+ const cats=linkCategories(item);
+ if(cats.includes('politics')||cats.includes('health'))return false;
+ if(cats.includes('business')&&!safeBusinessLink(item))return false;
+ return true;
+}
+const riskyHeadline=/\b(elections?|politic(?:al|s)?|part(?:y|ies)|campaign|vote|alleg(?:ation|ed)|accus(?:ation|ed)|arrest|crime|murder|kill(?:ed|ing)?|deaths?|fatal(?:ity|ities)?|casualt(?:y|ies)|loss of lives|mishap|injur(?:y|ed)|attack|bomb|war|terror|violence|suicide|disaster|earthquake|flood|cyclone|warning|emergency|evacuat(?:ion|e)|disease|health|medical|medicine|doctor|hospital|vaccine|treatment|stock|share price|financial advice|loan|banking|interest rate|fraud|scam|court|judg(?:e|ment)|legal|lawsuit)\b/i;
 export function translationEligible(item:Incoming){
- if(!item.source_url||!item.source_terms_url||!safeUrl(item.source_terms_url)||!item.publisher||!item.headline||hasTelugu(item.headline)||!/[a-z]{3}/i.test(item.headline)||riskyHeadline.test(item.headline+' '+item.description)||['politics','health','business','viral'].includes(item.category))return false;
+ if(!item.source_url||!item.source_terms_url||!safeUrl(item.source_terms_url)||!item.publisher||!item.headline||hasTelugu(item.headline)||!/[a-z]{3}/i.test(item.headline)||riskyHeadline.test(item.headline+' '+item.description)||['politics','health','viral'].includes(item.category)||linkCategories(item).includes('business')&&!safeBusinessLink(item))return false;
  try{const source=new URL(item.source_url),article=new URL(item.original_url);
   if(!safeUrl(source.href)||!safeUrl(article.href))return false;
   const nasa=(u:URL)=>u.hostname==='nasa.gov'||u.hostname.endsWith('.nasa.gov');
   const pib=(u:URL)=>['pib.gov.in','www.pib.gov.in'].includes(u.hostname);
-  const pibPolicy=item.publisher.startsWith('PIB English - ')&&pib(source)&&source.pathname==='/allRel.aspx'&&source.searchParams.get('lang')==='1'&&pib(article)&&/^\/PressRelease(?:Page|Detail)\.aspx$/i.test(article.pathname)&&/^\d+$/.test(article.searchParams.get('PRID')||'');
+  const pibPolicy=approvedPibLink(item)&&item.publisher.startsWith('PIB English - ')&&pib(source)&&source.pathname==='/allRel.aspx'&&source.searchParams.get('lang')==='1'&&pib(article)&&/^\/PressRelease(?:Page|Detail)\.aspx$/i.test(article.pathname)&&/^\d+$/.test(article.searchParams.get('PRID')||'');
   return pibPolicy||(item.publisher==='NASA Science and Technology'&&nasa(source)&&nasa(article)&&!/(third.party|guest contributor)/i.test(item.headline+' '+item.description));
  }catch{return false}
 }
@@ -80,10 +111,7 @@ export function checkTranslation(original:string,text:unknown):{text:string;reas
 }
 export function validTranslation(original:string,text:unknown):string{return checkTranslation(original,text).text}
 // Only exact, registered public PIB source releases and their publisher-hosted photo directory.
-export function pibPhotoSource(item:Incoming){
- if(!['https://www.pib.gov.in/allRel.aspx?lang=1&reg=1','https://www.pib.gov.in/allRel.aspx?lang=16&reg=5'].includes(item.source_url||'')||item.source_terms_url!=='https://www.pib.gov.in/ContentPage.aspx?lang=2&menuid=19&reg=48')return false;
- try{const u=new URL(item.original_url);return u.origin==='https://www.pib.gov.in'&&u.pathname==='/PressReleasePage.aspx'&&/^\d{4,10}$/.test(u.searchParams.get('PRID')||'')}catch{return false}
-}
+export function pibPhotoSource(item:Incoming){return approvedPibLink(item)}
 export function pibPhotoUrl(value:string){
  try{const u=new URL(value);return u.origin==='https://static.pib.gov.in'&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/WriteReadData\/userfiles\/image\/[^?#]+\.(?:jpe?g|png|webp)$/i.test(u.pathname)&&!/(?:logo|icon|banner|social|facebook|instagram|twitter|email|whatsapp-icon|azadi|emblem|placeholder)/i.test(u.pathname)?u.href:''}catch{return ''}
 }
@@ -91,4 +119,7 @@ export function savedPhoto(item:Incoming){
  if(!pibPhotoSource(item)||!item.photo_record)return '';
  try{const r=JSON.parse(item.photo_record);return r.url===item.original_url&&r.original===item.headline&&r.source===item.source_url&&r.image?pibPhotoUrl(r.image):''}catch{return ''}
 }
-export async function publicLinks(db:D1Database,category='',limit=12,ageHours=24){const items=await rows<Incoming>(db,"SELECT i.*,s.name publisher,s.url source_url,s.terms_url source_terms_url,t.value translation_record,p.value photo_record FROM incoming i JOIN rss_sources s ON s.id=i.source_id LEFT JOIN site_settings t ON t.key='headline_te_v1:'||i.id LEFT JOIN site_settings p ON p.key='source_photo_v1:'||i.id WHERE s.enabled=1 AND s.mode='links' AND s.license_note<>'' AND i.status<>'rejected' AND i.category NOT IN ('politics','health','business') AND (i.headline GLOB '*[అ-హ]*' OR (json_valid(t.value) AND json_extract(t.value,'$.text')<>'')) AND ((length(i.original_published)>10 AND i.original_published>=? AND i.original_published<=?) OR (length(i.original_published)=10 AND i.original_published>=? AND i.original_published<=?))"+(category?' AND (i.category=? OR i.category LIKE ?)':'')+" ORDER BY i.original_published DESC LIMIT ?",cutoff(Math.max(1,Math.min(168,ageHours))),iso(),istDay(Date.now()-Math.max(0,Math.min(6,Math.floor(ageHours/24)-1))*86400000),istDay(),...(category?[category,category+'/%']:[]),Math.max(limit,100));return items.map(i=>{const record=savedTranslation(i);return {...i,photo_url:savedPhoto(i)||undefined,headline_te:translationEligible(i)&&record?validTranslation(i.headline,record.text)||undefined:undefined}}).filter(i=>hasTelugu(displayHeadline(i))).slice(0,limit)}
+export async function publicLinks(db:D1Database,category='',limit=12,ageHours=24){
+ const items=await rows<Incoming>(db,"SELECT i.*,s.name publisher,s.url source_url,s.terms_url source_terms_url,t.value translation_record,p.value photo_record FROM incoming i JOIN rss_sources s ON s.id=i.source_id LEFT JOIN site_settings t ON t.key='headline_te_v1:'||i.id LEFT JOIN site_settings p ON p.key='source_photo_v1:'||i.id WHERE s.enabled=1 AND s.mode='links' AND s.license_note<>'' AND i.status<>'rejected' AND i.category NOT IN ('politics','health') AND (i.headline GLOB '*[అ-హ]*' OR (json_valid(t.value) AND json_extract(t.value,'$.text')<>'')) AND ((length(i.original_published)>10 AND i.original_published>=? AND i.original_published<=?) OR (length(i.original_published)=10 AND i.original_published>=? AND i.original_published<=?)) ORDER BY i.original_published DESC LIMIT 300",cutoff(Math.max(1,Math.min(168,ageHours))),iso(),istDay(Date.now()-Math.max(0,Math.min(6,Math.floor(ageHours/24)-1))*86400000),istDay());
+ return items.filter(i=>publicLinkAllowed(i)&&matchesLinkCategory(i,category)).map(i=>{const record=savedTranslation(i);return {...i,photo_url:savedPhoto(i)||undefined,headline_te:translationEligible(i)&&record?validTranslation(i.headline,record.text)||undefined:undefined}}).filter(i=>hasTelugu(displayHeadline(i))).slice(0,limit)
+}

@@ -54,7 +54,7 @@ test('PIB links are restricted to actual release IDs and exact original IST time
 test('Calendar-date-only links use conservative IST windows; normal query bindings remain aligned',async()=>{
  let args:unknown[]=[];let sql='';
  const db={prepare(query:string){sql=query;return {bind(...a:unknown[]){args=a;return {all:async()=>({results:[]})}}}}} as unknown as D1Database;
- await publicLinks(db,'andhra-pradesh',12,24);assert.equal(args[2],istDay());assert.equal(args[3],istDay());assert.equal(args[4],'andhra-pradesh');assert.equal((sql.match(/\?/g)||[]).length,args.length);
+ await publicLinks(db,'andhra-pradesh',12,24);assert.equal(args[2],istDay());assert.equal(args[3],istDay());assert.equal(args.length,4);assert.equal((sql.match(/\?/g)||[]).length,args.length);
 });
 
 import {checkTranslation} from '../src/core.ts';
@@ -71,4 +71,15 @@ test('PIB photos only from release body; reject unrelated and agency credit',()=
  assert.equal(parsePibPhoto('<div id="pibReleaseBody">'+pic.replace('static.pib.gov.in','other.example.org')+'</div>'),'');
  assert.equal(parsePibPhoto('<div id="pibReleaseBody"><blockquote>'+pic+'</blockquote></div>'),'');
  assert.equal(parsePibPhoto('<div id="pibReleaseBody">'+pic.replace('400px','20px')+'</div>'),'');
+});
+
+import {matchesLinkCategory,publicLinkAllowed,translationEligible,type Incoming} from '../src/core.ts';
+import {PIB_AP_TE,PIB_AP_EN,pibHome} from '../src/official-feeds.ts';
+test('Regional official releases can appear in both state and topic sections, without opening financial advice or health claims',()=>{
+ const item={category:'andhra-pradesh/visakhapatnam',headline:'విశాఖపట్నంలో సాంకేతిక పరిశ్రమల అభివృద్ధి',description:'',source_url:PIB_AP_TE,source_terms_url:'https://www.pib.gov.in/ContentPage.aspx?lang=2&menuid=19&reg=48',original_url:'https://www.pib.gov.in/PressReleasePage.aspx?PRID=1234567',publisher:'PIB Telugu - విజయవాడ'} as Incoming;
+ assert.ok(matchesLinkCategory(item,'andhra-pradesh'));assert.ok(matchesLinkCategory(item,'technology'));assert.ok(matchesLinkCategory(item,'business'));assert.ok(publicLinkAllowed(item));
+ assert.ok(!publicLinkAllowed({...item,headline:'విశాఖపట్నంలో స్టాక్ మార్కెట్ షేర్లు కొనండి'}));
+ assert.ok(!publicLinkAllowed({...item,headline:'హైదరాబాద్ వైద్య సమాచారం'}));
+ assert.ok(translationEligible({...item,headline:'Andhra Pradesh industry development',source_url:PIB_AP_EN,publisher:'PIB English - విజయవాడ'}));
+ assert.equal(pibHome(PIB_AP_TE),'https://www.pib.gov.in/index.aspx?reg=45&lang=46');
 });

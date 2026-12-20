@@ -1,5 +1,5 @@
 import {type Env,type Source,type Incoming,canonical,parseFeed,normalize,similarity,classify,rows,iso,cutoff,safeUrl,istDay,translationEligible,savedTranslation,checkTranslation,type TranslationRecord,pibPhotoSource} from './core.ts';
-import {officialSources,PMO_LIST,PMO_HOME,PIB_EN_LIST,PIB_TE_LIST,parsePmoLatest,pibListUrls,parsePibRelease,parsePibPhoto,type OfficialItem} from './official-feeds.ts';
+import {officialSources,regionalSources,pibLists,pibHome,recentRegionalRecovery,PMO_LIST,PMO_HOME,PIB_EN_LIST,PIB_TE_LIST,parsePmoLatest,pibListUrls,parsePibRelease,parsePibPhoto,type OfficialItem} from './official-feeds.ts';
 // Follow only HTTPS redirects within the approved publisher's host (www alias allowed).
 // Never automatically follow a redirect to an unrelated domain or an unsafe URL.
 export async function fetchApprovedFeed(url:string,headers:Record<string,string>,fetcher:typeof fetch=fetch){
@@ -22,8 +22,10 @@ async function readBounded(res:Response){const reader=res.body?.getReader();if(!
 // Auto-register the reviewed source pack once, preserving any later admin disable/delete changes.
 async function registerOfficialSources(db:D1Database){
  const marker=await db.prepare("SELECT value FROM site_settings WHERE key='official_source_pack_v1'").first();
- if(marker)return;
- await db.batch([...officialSources.map(s=>db.prepare("INSERT OR IGNORE INTO rss_sources(name,url,category,license_note,terms_url,enabled,mode) VALUES(?,?,?,?,?,1,'links')").bind(...s)),db.prepare("INSERT OR IGNORE INTO site_settings(key,value) VALUES('official_source_pack_v1','1')")]);
+ if(!marker)await db.batch([...officialSources.map(s=>db.prepare("INSERT OR IGNORE INTO rss_sources(name,url,category,license_note,terms_url,enabled,mode) VALUES(?,?,?,?,?,1,'links')").bind(...s)),db.prepare("INSERT OR IGNORE INTO site_settings(key,value) VALUES('official_source_pack_v1','1')")]);
+ const regional=await db.prepare("SELECT value FROM site_settings WHERE key='regional_source_pack_v1'").first();
+ if(!regional)await db.batch([...regionalSources.map(s=>db.prepare("INSERT OR IGNORE INTO rss_sources(name,url,category,license_note,terms_url,enabled,mode) VALUES(?,?,?,?,?,1,'links')").bind(...s)),db.prepare("INSERT OR IGNORE INTO site_settings(key,value) VALUES('regional_source_pack_v1','1')")]);
+
 }
 async function officialHtml(url:string,headers:Record<string,string>){
  const res=await fetchApprovedFeed(url,{...headers,Accept:'text/html, application/xhtml+xml'});
@@ -36,13 +38,20 @@ async function readOfficialSource(s:Source,db:D1Database,headers:Record<string,s
   if(!items.length)items=parsePmoLatest(await officialHtml(PMO_HOME,headers));
   return {items,detail:items.length?'Official Telugu headline links; source calendar dates preserved':'Official PM India page: no dated Telugu headlines'};
  }
- const urls=pibListUrls(await officialHtml(s.url,headers),s.url);
+ let urls=pibListUrls(await officialHtml(s.url,headers),s.url);
+ // The all-releases page defaults to TODAY. If the regional office has no new release,
+ // its most recent releases may still be present on the homepage.
+ urls=[...new Set([...urls,...recentRegionalRecovery(s.url)])];
+ if(s.url!==PIB_EN_LIST&&urls.length<4){
+  try{urls=[...new Set([...urls,...pibListUrls(await officialHtml(pibHome(s.url),headers),s.url)])]}catch(e){console.warn('Regional homepage fetch',String(e).slice(0,120))}
+ }
+ urls=urls.slice(0,30);
  if(!urls.length)return {items:[],detail:'Official PIB list currently has no usable releases'};
  const known=await rows<{original_url:string}>(db,'SELECT original_url FROM incoming WHERE original_url IN ('+urls.map(()=>'?').join(',')+')',...urls);
- const knownSet=new Set(known.map(k=>k.original_url)),pending=urls.filter(u=>!knownSet.has(u)).slice(0,6);
+ const knownSet=new Set(known.map(k=>k.original_url)),pending=urls.filter(u=>!knownSet.has(u)).slice(0,s.url===PIB_EN_LIST?6:3);
  const results=await Promise.allSettled(pending.map(async u=>parsePibRelease(await officialHtml(u,headers),u)));
- const items=results.flatMap(r=>r.status==='fulfilled'&&r.value?[r.value]:[]);
- if(pending.length&&!items.length)throw Error('Official PIB release pages did not return a matching dated headline');
+ const items=results.flatMap(r=>r.status==='fulfilled'&&r.value&&r.value.published?[r.value]:[]);
+ if(pending.length&&!results.some(r=>r.status==='fulfilled'&&r.value))throw Error('Official PIB release pages did not return a matching dated headline');
  return {items,detail:'Official PIB list: '+urls.length+' links; '+items.length+' new dated releases verified; '+(pending.length-items.length)+' inaccessible/undated'};
 }
 // Dedicated English-to-Indic translation model. Strict output checks and capped retries.
@@ -67,7 +76,7 @@ export async function translateHeadlines(env:Env){
   if(used>=DAILY_TRANSLATIONS)return translationStatus(db,'Daily translation limit reached; resumes next UTC day');
   const pause=await db.prepare("SELECT value FROM site_settings WHERE key='translation_te_pause'").first<{value:string}>();
   if(pause&&pause.value>iso())return translationStatus(db,'AI cooldown active until '+pause.value+'; retry automatically');
-  const candidates=await rows<Incoming>(db,"SELECT i.*,s.name publisher,s.url source_url,s.terms_url source_terms_url,t.value translation_record FROM incoming i JOIN rss_sources s ON s.id=i.source_id LEFT JOIN site_settings t ON t.key='headline_te_v1:'||i.id WHERE s.enabled=1 AND s.mode='links' AND s.license_note<>'' AND s.terms_url<>'' AND i.status<>'rejected' AND i.category NOT IN ('politics','health','business','viral') AND (s.name='NASA Science and Technology' OR s.name LIKE 'PIB English - %') AND i.headline NOT GLOB '*[అ-హ]*' AND ((length(i.original_published)>10 AND i.original_published>=? AND i.original_published<=?) OR (length(i.original_published)=10 AND i.original_published>=? AND i.original_published<=?)) AND (t.value IS NULL OR (json_valid(t.value) AND (coalesce(json_extract(t.value,'$.retry_at'),'9999')<=? OR (coalesce(json_extract(t.value,'$.text'),'')='' AND coalesce(json_extract(t.value,'$.attempt_version'),0)<?)))) ORDER BY i.original_published DESC LIMIT 100",cutoff(168),iso(),istDay(Date.now()-6*86400000),istDay(),iso(),TRANSLATION_VERSION);
+  const candidates=await rows<Incoming>(db,"SELECT i.*,s.name publisher,s.url source_url,s.terms_url source_terms_url,t.value translation_record FROM incoming i JOIN rss_sources s ON s.id=i.source_id LEFT JOIN site_settings t ON t.key='headline_te_v1:'||i.id WHERE s.enabled=1 AND s.mode='links' AND s.license_note<>'' AND s.terms_url<>'' AND i.status<>'rejected' AND i.category NOT IN ('politics','health','viral') AND (s.name='NASA Science and Technology' OR s.name LIKE 'PIB English - %') AND i.headline NOT GLOB '*[అ-హ]*' AND ((length(i.original_published)>10 AND i.original_published>=? AND i.original_published<=?) OR (length(i.original_published)=10 AND i.original_published>=? AND i.original_published<=?)) AND (t.value IS NULL OR (json_valid(t.value) AND (coalesce(json_extract(t.value,'$.retry_at'),'9999')<=? OR (coalesce(json_extract(t.value,'$.text'),'')='' AND coalesce(json_extract(t.value,'$.attempt_version'),0)<?)))) ORDER BY CASE WHEN i.category LIKE 'andhra-pradesh%' OR i.category LIKE 'telangana%' THEN 0 ELSE 1 END,i.original_published DESC LIMIT 100",cutoff(168),iso(),istDay(Date.now()-6*86400000),istDay(),iso(),TRANSLATION_VERSION);
   const todo=candidates.filter(i=>{const t=savedTranslation(i);return translationEligible(i)&&(!t||(!t.text&&((t.attempt_version||0)<TRANSLATION_VERSION||!t.retry_at||t.retry_at<=iso()))) }).slice(0,Math.min(TRANSLATION_BATCH,DAILY_TRANSLATIONS-used));
   if(!todo.length){const previous=await db.prepare("SELECT value FROM site_settings WHERE key='translation_te_status'").first();return previous?'ప్రస్తుతం కొత్త అనువాదాలు సిద్ధంగా లేవు.':translationStatus(db,'No eligible English headlines awaiting translation');}
   let completed=0,skipped=0;const reasons:Record<string,number>={};
@@ -94,7 +103,7 @@ export async function translateHeadlines(env:Env){
 }
 // Backfill existing articles and new releases in small batches; no paid storage or AI required.
 async function collectSourcePhotos(db:D1Database){
- const candidates=await rows<Incoming>(db,"SELECT i.*,s.url source_url,s.terms_url source_terms_url FROM incoming i JOIN rss_sources s ON s.id=i.source_id LEFT JOIN site_settings p ON p.key='source_photo_v1:'||i.id WHERE s.enabled=1 AND s.mode='links' AND s.license_note<>'' AND s.url IN (?,?) AND i.status<>'rejected' AND i.category NOT IN ('politics','health','business') AND i.original_published>=? AND i.original_published<=? AND (p.value IS NULL OR (json_valid(p.value) AND coalesce(json_extract(p.value,'$.retry_at'),'9999')<=?)) ORDER BY i.original_published DESC LIMIT 4",PIB_EN_LIST,PIB_TE_LIST,cutoff(168),iso(),iso());
+ const candidates=await rows<Incoming>(db,"SELECT i.*,s.url source_url,s.terms_url source_terms_url FROM incoming i JOIN rss_sources s ON s.id=i.source_id LEFT JOIN site_settings p ON p.key='source_photo_v1:'||i.id WHERE s.enabled=1 AND s.mode='links' AND s.license_note<>'' AND s.url IN ("+pibLists.map(()=>'?').join(',')+") AND i.status<>'rejected' AND i.category NOT IN ('politics','health') AND i.original_published>=? AND i.original_published<=? AND (p.value IS NULL OR (json_valid(p.value) AND coalesce(json_extract(p.value,'$.retry_at'),'9999')<=?)) ORDER BY i.original_published DESC LIMIT 4",...pibLists,cutoff(168),iso(),iso());
  for(const item of candidates){
   if(!pibPhotoSource(item))continue;
   let image='';
@@ -120,7 +129,7 @@ export async function ingest(env:Env){
   try{
    if(!safeUrl(s.url))throw Error('Only approved public HTTPS feed URLs permitted');
    const headers:Record<string,string>={'Accept':'application/rss+xml, application/atom+xml, application/xml, text/xml','User-Agent':'NewsSDSO/1.0 (editorial feed reader)'};
-   const official=[PMO_LIST,PIB_EN_LIST,PIB_TE_LIST].includes(s.url);
+   const official=s.url===PMO_LIST||pibLists.includes(s.url);
    let res:Response|null=null,items:OfficialItem[]=[],detail='';
    if(official){const parsed=await readOfficialSource(s,db,headers);items=parsed.items;detail=parsed.detail}
    else{
