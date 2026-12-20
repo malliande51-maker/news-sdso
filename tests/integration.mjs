@@ -82,6 +82,13 @@ assert.equal(sql.prepare("SELECT count(*) n FROM incoming WHERE headline LIKE 'D
 assert.match(sql.prepare("SELECT original_published FROM incoming WHERE headline LIKE 'DEMO తెలంగాణ%'").get().original_published,/^\d{4}-\d{2}-\d{2}$/);
 await check('/telangana/',200,'DEMO తెలంగాణ సమాచారం');
 await check('/andhra-pradesh/',200,'DEMO Andhra Pradesh notice');
-await check('/',200,'DEMO తెలంగాణ సమాచారం');
+const officialHome=await check('/',200,'DEMO తెలంగాణ సమాచారం');
+assert.ok(officialHome.includes('class="source-card'));
+assert.ok(officialHome.includes('category-directory'));
+assert.ok(!officialHome.includes('ఈ విభాగంలో ప్రస్తుతం ప్రచురించిన వార్తలు లేవు.'));
+const health=await request('/admin/dashboard',{headers:{Cookie:cookie}});
+assert.equal(health.status,200);
+const healthHtml=await health.text();
+assert.ok(healthHtml.includes('Latest source publication (IST)')&&healthHtml.includes('Total collected')&&healthHtml.includes('Fresh items'));
 assert.equal(sql.prepare("SELECT count(*) n FROM articles WHERE headline LIKE 'DEMO తెలంగాణ%' OR headline='DEMO Andhra Pradesh notice'").get().n,0);
 console.log('PASS: all public category/district routes, policy routes, admin authentication and all admin sections, author creation, publication/unpublication, SSR article metadata, search, sitemap, API, feed ingestion, duplicate prevention, old-news exclusion, 404.');
