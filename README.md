@@ -141,3 +141,8 @@ Google sources:
 [ ] Custom domain and HTTPS; replace old redirects only after validation
 [ ] Contact details and editorial/privacy/legal policies reviewed
 [ ] Search Console; AdSense actual application only after substantial original reporting
+
+
+## Automatic Telugu headline translation (Workers AI)
+
+The Worker binds Workers AI using `"ai": {"binding": "AI"}` in `wrangler.jsonc`. After GitHub deploys the updated Worker, scheduled RSS runs translate up to 3 eligible English headlines per run and at most 60 attempted calls per UTC day using the current Cloudflare-hosted Gemma 4 model. Existing D1 site_settings stores cached original-linked translations, so no new database migration or API key is necessary. The original URL, headline, publication time, and article status remain unchanged. Only short first-party official PIB English and NASA headline links are eligible; other publishers, no-derivatives/review-only content, and sensitive headlines remain unmodified. Telugu headlines are prioritized on the homepage; machine translations are labeled and the original source opens in a new tab. The system does not automatically publish full articles. If the AI call fails, the original link remains visible and the service retries after a cooldown. Admin Dashboard shows the AI binding, cached translation count and last run status. The project cap is not an account-wide billing guarantee: see https://developers.cloudflare.com/workers-ai/platform/pricing/ for the free allocation, monitor usage in Cloudflare, and do not upgrade to Paid unless desired.
