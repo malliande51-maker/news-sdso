@@ -9,6 +9,7 @@
  "d1_databases":[{"binding":"DB","database_name":"news-sdso-db","database_id":"d76871f5-83f5-402a-86b0-337c3ae69730","migrations_dir":"migrations"}],
  // R2 must be enabled in your account and the bucket created before enabling this binding.
  // "r2_buckets":[{"binding":"MEDIA","bucket_name":"news-sdso-media"}],
+ "ai":{"binding":"AI"},
  "triggers":{"crons":["*/5 * * * *"]},
  "observability":{"enabled":true}
 }
