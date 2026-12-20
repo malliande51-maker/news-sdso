@@ -1,5 +1,5 @@
 import React,{type ReactNode} from 'react';
-import {type Article,type Category,type Env,type Incoming,articlePath,dateLabel,isBreaking,freshness,safeJson,safeUrl} from './core.ts';
+import {type Article,type Category,type Env,type Incoming,articlePath,dateLabel,isBreaking,freshness,safeJson,safeUrl,displayHeadline,hasTelugu} from './core.ts';
 export const policies:Record<string,[string,string]> = {
  'about-us':['మా గురించి','News SDSO అనేది Smart Digital Solutions ఆధ్వర్యంలో రూపొందించిన తెలుగు డిజిటల్ వార్తా వేదిక. స్థానిక, ప్రాంతీయ, జాతీయ, అంతర్జాతీయ పరిణామాలను మూలాలతో, స్పష్టమైన ప్రచురణ సమయాలతో అందించడం మా లక్ష్యం.'],
  'contact-us':['సంప్రదించండి','వార్తా సూచనలు, ప్రకటనలు, తప్పుల సవరణలు లేదా కాపీరైట్ సమస్యల కోసం సంప్రదింపు ఫారమ్ ఉపయోగించండి.'],
@@ -29,15 +29,17 @@ function sourceLicense(publisher?:string){
  if(publisher?.startsWith('The Conversation - '))return {label:'Republication guidelines',url:'https://theconversation.com/global/republishing-guidelines'};
  return null;
 }
-function SourceCredit({item}:{item:Incoming,}){const license=sourceLicense(item.publisher);return <>{item.publisher} · {dateLabel(item.original_published)}{license&&<> · <a href={license.url} target="_blank" rel="noopener noreferrer">{license.label}</a></>}</>}
-export function LinkList({items}:{items:Incoming[]}){return items.length?<ul className="link-list">{items.map(a=><li key={a.id}><a href={a.original_url} target="_blank" rel="noopener noreferrer">{a.headline} ↗</a><small><SourceCredit item={a}/></small></li>)}</ul>:<Empty text="అనుమతితో అందుబాటులో ఉన్న తాజా బాహ్య వార్తలు లేవు."/>}
+function SourcePublisher({item}:{item:Incoming}){const source=item.publisher||'వార్తా మూలం'; const name=source.startsWith('PIB ')||source==='PIB Government News'?'ప్రెస్ ఇన్ఫర్మేషన్ బ్యూరో (PIB)':source==='NASA Science and Technology'?'నాసా':source.startsWith('PM India Telugu')?'ప్రధానమంత్రి కార్యాలయం':source==='Factly Telugu'?'ఫ్యాక్ట్‌లీ తెలుగు':source.startsWith('Mongabay')?'మాంగాబే ఇండియా':source;return <span title={source}>{name}</span>}
+function TeluguNote({item}:{item:Incoming}){return item.headline_te?<span title={item.headline}> · AI తెలుగు అనువాదం (ఆంగ్ల మూలం)</span>:!hasTelugu(item.headline)?<span> · ఆంగ్ల మూలం</span>:null}
+function SourceCredit({item}:{item:Incoming,}){const license=sourceLicense(item.publisher);return <><SourcePublisher item={item}/> · {dateLabel(item.original_published)}<TeluguNote item={item}/>{license&&<> · <a href={license.url} target="_blank" rel="noopener noreferrer">{license.label}</a></>}</>}
+export function LinkList({items}:{items:Incoming[]}){return items.length?<ul className="link-list">{items.map(a=><li key={a.id}><a href={a.original_url} target="_blank" rel="noopener noreferrer">{displayHeadline(a)} ↗</a><small><SourceCredit item={a}/></small></li>)}</ul>:<Empty text="అనుమతితో అందుబాటులో ఉన్న తాజా బాహ్య వార్తలు లేవు."/>}
 function SourceCard({item,feature=false}:{item:Incoming;feature?:boolean}){
- return <article className={'source-card'+(feature?' source-card-feature':'')}><div className="source-card-label">మూల వార్త ↗</div><h3><a href={item.original_url} target="_blank" rel="noopener noreferrer">{item.headline}</a></h3><small className="source-card-credit"><SourceCredit item={item}/></small><a className="source-card-open" href={item.original_url} target="_blank" rel="noopener noreferrer">మూల వార్త చదవండి →</a></article>
+ return <article className={'source-card'+(feature?' source-card-feature':'')}><div className="source-card-label">మూల వార్త ↗</div><h3><a href={item.original_url} target="_blank" rel="noopener noreferrer" title={item.headline_te?item.headline:undefined}>{displayHeadline(item)}</a></h3><small className="source-card-credit"><SourceCredit item={item}/></small><a className="source-card-open" href={item.original_url} target="_blank" rel="noopener noreferrer">మూల వార్త చదవండి →</a></article>
 }
 function SourceCards({items}:{items:Incoming[]}){return <div className="source-card-grid">{items.map(item=><SourceCard key={item.id} item={item}/>)}</div>}
 function SourceRibbon({items}:{items:Incoming[]}){
  if(!items.length)return null;
- return <section className="source-ribbon" aria-label="తాజా వార్తా మూలాల లింకులు"><b className="source-ribbon-label">తాజా లింకులు</b><input className="source-ribbon-pause" type="checkbox" id="pause-source-ribbon" aria-label="స్క్రోలింగ్ ఆపండి"/><label htmlFor="pause-source-ribbon">ఆపు</label><div className="source-ribbon-viewport"><div className="source-ribbon-track"><div className="source-ribbon-group">{items.map(a=><span className="source-ribbon-item" key={a.id}><a href={a.original_url} target="_blank" rel="noopener noreferrer">{a.headline} ↗</a><small><SourceCredit item={a}/></small></span>)}</div><div className="source-ribbon-group source-ribbon-repeat" aria-hidden="true">{items.map(a=><span className="source-ribbon-item" key={a.id}><span>{a.headline} ↗</span><small>{a.publisher} · {dateLabel(a.original_published)}{sourceLicense(a.publisher)?' · '+sourceLicense(a.publisher)?.label:''}</small></span>)}</div></div></div></section>
+ return <section className="source-ribbon" aria-label="తాజా వార్తా మూలాల లింకులు"><b className="source-ribbon-label">తాజా లింకులు</b><input className="source-ribbon-pause" type="checkbox" id="pause-source-ribbon" aria-label="స్క్రోలింగ్ ఆపండి"/><label htmlFor="pause-source-ribbon">ఆపు</label><div className="source-ribbon-viewport"><div className="source-ribbon-track"><div className="source-ribbon-group">{items.map(a=><span className="source-ribbon-item" key={a.id}><a href={a.original_url} target="_blank" rel="noopener noreferrer">{displayHeadline(a)} ↗</a><small><SourceCredit item={a}/></small></span>)}</div><div className="source-ribbon-group source-ribbon-repeat" aria-hidden="true">{items.map(a=><span className="source-ribbon-item" key={a.id}><span>{displayHeadline(a)} ↗</span><small><SourcePublisher item={a}/> · {dateLabel(a.original_published)}<TeluguNote item={a}/>{sourceLicense(a.publisher)?' · '+sourceLicense(a.publisher)?.label:''}</small></span>)}</div></div></div></section>
 }
 
 export function AdSlot({slot,slots}:{slot:string;slots:string[]}){return slots.includes(slot)?<aside className="ad-slot" aria-label="Advertising placeholder"><span>ప్రకటన స్థలం</span></aside>:null}
@@ -46,7 +48,7 @@ export function Home({categories,articles,latest,links,archiveLinks,mostRead,env
  const sections=categories.filter(c=>!c.parent).map(c=>({c,articles:articles.filter(a=>a.category===c.slug||a.category.startsWith(c.slug+'/')).slice(0,4),links:archiveLinks.filter(a=>a.category===c.slug||a.category.startsWith(c.slug+'/')).slice(0,4)}));
  const active=sections.filter(s=>s.articles.length||s.links.length),quiet=sections.filter(s=>!s.articles.length&&!s.links.length);
  // Fill missing editorial slots with actual authorized external headlines; never use fake images or imply local authorship.
- const available=links.length?links:archiveLinks;
+ const available=[...(links.length?links:archiveLinks)].sort((a,b)=>Number(hasTelugu(displayHeadline(b)))-Number(hasTelugu(displayHeadline(a))));
  const leadSource=!featured.length?available[0]:undefined;
  const otherSource=available.filter(a=>a.id!==leadSource?.id).slice(0,Math.max(0,3-featured.length));
  return <div className="wrap home-layout">
