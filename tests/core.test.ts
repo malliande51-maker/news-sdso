@@ -56,3 +56,6 @@ test('Calendar-date-only links use conservative IST windows; normal query bindin
  const db={prepare(query:string){sql=query;return {bind(...a:unknown[]){args=a;return {all:async()=>({results:[]})}}}}} as unknown as D1Database;
  await publicLinks(db,'andhra-pradesh',12,24);assert.equal(args[2],istDay());assert.equal(args[3],istDay());assert.equal(args[4],'andhra-pradesh');assert.equal((sql.match(/\?/g)||[]).length,args.length);
 });
+
+import {checkTranslation} from '../src/core.ts';
+test('Telugu validation preserves numeric facts including reordered dates and Telugu digits',()=>{assert.ok(checkTranslation('December 20, 2026 event','2026 డిసెంబర్ ౨౦న కార్యక్రమం').text);assert.equal(checkTranslation('10 exhibits','20 ప్రదర్శనలు').reason,'numeric facts differ');assert.equal(checkTranslation('Science event',{response:'invalid'}).text,'');assert.equal(checkTranslation('Science event','English unmodified').text,'');assert.ok(checkTranslation('Science event','విజ్ఞాన శాస్త్ర కార్యక్రమం').text)});
