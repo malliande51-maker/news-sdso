@@ -63,6 +63,7 @@ sql.prepare("UPDATE rss_sources SET enabled=0").run();
 sql.prepare("UPDATE rss_sources SET name='PIB English - అధికారిక ప్రకటనలు' WHERE url LIKE 'https://www.pib.gov.in/allRel.aspx?lang=1&%'" ).run();
 sql.prepare("UPDATE rss_sources SET name='PM India Telugu - అధికారిక ప్రకటనలు' WHERE url LIKE 'https://www.pmindia.gov.in/te/%'" ).run();
 sql.prepare("UPDATE rss_sources SET enabled=1,mode='links',next_attempt=NULL,last_attempt=NULL WHERE url LIKE 'https://www.pmindia.gov.in/te/%' OR url LIKE 'https://www.pib.gov.in/allRel.aspx?lang=1%'").run();
+const testPhoto='https://static.pib.gov.in/WriteReadData/userfiles/image/2026/dec/DEMO-event.jpeg';
 const istDayLabel=new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}).format(new Date());
 const oldFetch=globalThis.fetch;
 const officialFetch=async(url)=>{
@@ -73,7 +74,7 @@ const officialFetch=async(url)=>{
   const past=new Date(Date.now()-60*60000);
   const stamp=new Intl.DateTimeFormat('en-US',{day:'2-digit',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true,timeZone:'Asia/Kolkata'}).formatToParts(past);
   const field=type=>stamp.find(p=>p.type===type).value;
-  return new Response('<h1>DEMO Andhra Pradesh notice</h1><div>Posted On: '+field('day')+' '+field('month')+' '+field('year')+' '+field('hour')+':'+field('minute')+field('dayPeriod')+' by PIB Delhi</div>');
+  return new Response('<h1>DEMO Andhra Pradesh notice</h1><div>Posted On: '+field('day')+' '+field('month')+' '+field('year')+' '+field('hour')+':'+field('minute')+field('dayPeriod')+' by PIB Delhi</div><div id="pibReleaseBody"><div><img src="https://static.pib.gov.in/WriteReadData/userfiles/image/twitter-icon.jpg" style="width:20px;height:20px"><img src="'+testPhoto+'" style="height:400px; width:600px"></div></div>');
  }
  throw Error('Unexpected test request');
 };
@@ -117,6 +118,11 @@ assert.equal(aiCalls,1,'eligible official headline translated once; existing nat
 assert.deepEqual(sql.prepare("SELECT headline,original_published,original_url FROM incoming WHERE headline='DEMO Andhra Pradesh notice'").get(),before);
 const translated=await check('/andhra-pradesh/',200,'ఆంధ్రప్రదేశ్ అధికారిక ప్రకటన');
 assert.ok(translated.includes('AI తెలుగు అనువాదం'));
+assert.ok(translated.includes('src="'+testPhoto+'"'),'Associated source image displayed');
+assert.ok(translated.includes('చిత్రం: PIB అధికారిక వార్తా ప్రకటన'));
+assert.ok(!translated.includes('twitter-icon.jpg'));
+assert.ok(translated.includes('referrerPolicy="no-referrer"')||translated.includes('referrerpolicy="no-referrer"'));
+assert.ok((await request('/')).headers.get('content-security-policy').includes('https://static.pib.gov.in'));
 assert.ok(translated.includes('DEMO Andhra Pradesh notice'));
 // Validated English-source headlines open the translated full website; native Telugu and the original fallback keep direct URLs.
 const googleUrl='https://translate.google.com/translate?sl=en&tl=te&u='+encodeURIComponent(before.original_url);

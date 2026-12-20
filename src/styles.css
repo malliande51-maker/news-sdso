@@ -47,3 +47,28 @@
 .listing .source-card-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:800px){.listing .source-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.source-card-grid,.listing .source-card-grid{grid-template-columns:1fr}.source-card-feature{min-height:0;padding:20px}}
+
+/* Photo-first editorial cards. Fallback is explicitly labelled, never a stock news photograph. */
+.source-card,.source-card-feature{padding:0;gap:0;overflow:hidden;border-top:1px solid var(--line);background:#fff;transition:box-shadow .18s,transform .18s}
+.source-card:hover,.news-card:hover{box-shadow:0 9px 24px #152c4820}
+.source-card-image{width:100%;display:block;overflow:hidden}
+.source-card-copy{padding:14px 16px 17px;display:flex;flex-direction:column;align-items:flex-start;gap:9px;flex:1;width:100%}
+.source-card-feature .source-card-copy{padding:19px 22px 23px}
+.source-card h3{flex:0;font-size:17px;line-height:1.55}
+.source-card-feature h3{font-size:clamp(22px,2.4vw,30px)}
+.source-card-open{margin-top:auto;display:inline-flex;background:#fdf0f1;padding:7px 11px;border-radius:4px}
+.source-card-open:hover{background:var(--red);color:white}
+.editorial-photo{position:relative;isolation:isolate;background:#172d44}
+.editorial-photo img{position:absolute;inset:0;object-fit:cover;width:100%;height:100%;transition:transform .25s}
+.card-image:hover img{transform:scale(1.035)}
+.photo-fallback{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;padding:12px;color:#fff;text-align:center;background:radial-gradient(ellipse at 90% 10%,#425a71,transparent 55%),linear-gradient(145deg,#142839,#213d57)}
+.photo-brand{font:bold 14px Arial;letter-spacing:2px;color:#e5ebf1}.photo-brand b{color:#ff7a7c}
+.photo-fallback strong{font-size:clamp(17px,2vw,24px);font-weight:800}
+.photo-fallback small{font-size:10px;color:#dce6ef}
+.photo-credit{font-size:11px;color:var(--muted)}
+.small .photo-fallback strong{font-size:13px}.small .photo-fallback small,.small .photo-brand{font-size:8px}
+.card-image:focus-visible,.source-card a:focus-visible{outline:3px solid var(--red);outline-offset:-3px}
+@media(max-width:520px){.source-card-feature .source-card-copy{padding:16px}.source-card-copy{padding:13px}.source-card h3{font-size:16px}}
+@media(prefers-reduced-motion:reduce){.editorial-photo img{transition:none}}
+
+.editorial-photo img[hidden]{display:none}

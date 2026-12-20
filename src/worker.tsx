@@ -5,7 +5,7 @@ import {Document,Home,Listing,ArticleView,Search,Policy,policies,Empty} from './
 import {adminView,adminAction,Login,redirect} from './admin.tsx';
 import {currentUser,login,logout,cookie,sameOrigin,rate} from './auth.ts';
 import {ingest} from './ingest.ts';
-const secHeaders={'X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"};
+const secHeaders={'X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://static.pib.gov.in; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"};
 function response(body:BodyInit|null,status=200,contentType='text/html; charset=utf-8',extra:Record<string,string>={}){return new Response(body,{status,headers:{...secHeaders,'Content-Type':contentType,...extra}})}
 const json=(v:unknown,status=200)=>response(JSON.stringify(v),status,'application/json; charset=utf-8',{'Cache-Control':'no-store'});
 const xmlResponse=(v:string)=>response('<?xml version="1.0" encoding="UTF-8"?>'+v,200,'application/xml; charset=utf-8',{'Cache-Control':'public,max-age=60'});
