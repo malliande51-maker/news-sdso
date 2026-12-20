@@ -118,7 +118,18 @@ assert.deepEqual(sql.prepare("SELECT headline,original_published,original_url FR
 const translated=await check('/andhra-pradesh/',200,'ఆంధ్రప్రదేశ్ అధికారిక ప్రకటన');
 assert.ok(translated.includes('AI తెలుగు అనువాదం'));
 assert.ok(translated.includes('DEMO Andhra Pradesh notice'));
-assert.ok((await check('/',200,'ఆంధ్రప్రదేశ్ అధికారిక ప్రకటన')).includes('AI తెలుగు అనువాదం'));
+// Validated English-source headlines open the translated full website; native Telugu and the original fallback keep direct URLs.
+const googleUrl='https://translate.google.com/translate?sl=en&tl=te&u='+encodeURIComponent(before.original_url);
+const escapedUrl=googleUrl.replaceAll('&','&amp;');
+const escapedOriginal=before.original_url.replaceAll('&','&amp;');
+for(const path of ['/','/andhra-pradesh/','/latest-news/']){
+ const html=await check(path,200,'ఆంధ్రప్రదేశ్ అధికారిక ప్రకటన');
+ assert.ok(html.includes('href="'+escapedUrl+'" target="_blank" rel="noopener noreferrer"'),path+' needs translated destination');
+ assert.ok(html.includes('href="'+escapedOriginal+'" target="_blank" rel="noopener noreferrer">అసలు ఆంగ్ల వార్త'),path+' needs original fallback');
+}
+const native=await check('/telangana/',200,'DEMO తెలంగాణ సమాచారం');
+assert.ok(native.includes('href="https://www.pmindia.gov.in/te/news_updates/demo-telangana/"'));
+assert.ok(!native.includes('translate.google.com/translate?'));
 const aiHealth=await request('/admin/dashboard',{headers:{Cookie:cookie}});const aiHtml=await aiHealth.text();assert.ok(aiHtml.includes('1 Telugu headline(s) saved')&&aiHtml.includes('Translate now'));
 const sourceId=sql.prepare("SELECT id FROM rss_sources WHERE url LIKE 'https://www.pib.gov.in/allRel.aspx?lang=1%'").get().id;
 // Disabled or review sources must not leak their translated headlines.
