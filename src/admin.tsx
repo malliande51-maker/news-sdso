@@ -1,4 +1,5 @@
 import React,{type ReactNode} from 'react';
+import {XMLValidator} from 'fast-xml-parser';
 import {type Env,type Category,type Article,type Source,type Incoming,rows,one,iso,safeUrl,slugify,selectArticle,dateLabel,cutoff,articlePath} from './core.ts';
 import {type User,audit} from './auth.ts';
 import {ingest} from './ingest.ts';
@@ -12,6 +13,54 @@ function Submit({action,children,id:entityId}:{action:string;children:ReactNode;
 function Form({action,children,multipart=false}:{action:string;children:ReactNode;multipart?:boolean}){return <form action="/admin/action" method="post" encType={multipart?'multipart/form-data':undefined}><input type="hidden" name="action" value={action}/>{children}</form>}
 function CategorySelect({categories,value,name='category'}:{categories:Category[];value?:string;name?:string}){return <select name={name} defaultValue={value||'national'} required>{categories.map(c=><option key={c.slug} value={c.slug}>{c.name} ({c.slug})</option>)}</select>}
 export function Login({message}:{message?:string}){return <div className="login-box"><h1>Editor sign in</h1>{message&&<p className="notice">{message}</p>}<form action="/admin/login" method="post"><label>Email<input type="email" name="email" required autoComplete="username"/></label><label>Password<input type="password" name="password" required autoComplete="current-password"/></label><button className="button">Sign in</button></form><p className="muted">Authorized administrators and editors only.</p></div>}
+// SHABD downloads contain story_details.docx; only these two exact ZIP members are read.
+// No filesystem extraction, remote requests or public publishing during import.
+async function zipMember(zip:Uint8Array,name:string,max:number):Promise<Uint8Array>{
+ const view=new DataView(zip.buffer,zip.byteOffset,zip.byteLength);
+ const fail=()=>{throw Error('Invalid or unsupported SHABD ZIP/DOCX file')};
+ let end=-1;
+ for(let p=zip.length-22;p>=Math.max(0,zip.length-65557);p--){if(view.getUint32(p,true)===0x06054b50&&p+22+view.getUint16(p+20,true)===zip.length){end=p;break}}
+ if(end<0)return fail();
+ const count=view.getUint16(end+10,true),size=view.getUint32(end+12,true),offset=view.getUint32(end+16,true);
+ if(view.getUint16(end+4,true)||view.getUint16(end+6,true)||count>1000||offset+size>end)return fail();
+ const decoder=new TextDecoder();
+ let pos=offset;
+ for(let n=0;n<count;n++){
+  if(pos+46>offset+size||view.getUint32(pos,true)!==0x02014b50)return fail();
+  const flags=view.getUint16(pos+8,true),method=view.getUint16(pos+10,true),compressed=view.getUint32(pos+20,true),expanded=view.getUint32(pos+24,true),length=view.getUint16(pos+28,true),extra=view.getUint16(pos+30,true),comment=view.getUint16(pos+32,true),local=view.getUint32(pos+42,true);
+  if(pos+46+length+extra+comment>offset+size)return fail();
+  const filename=decoder.decode(zip.subarray(pos+46,pos+46+length));pos+=46+length+extra+comment;
+  if(filename!==name)continue;
+  if(flags&1||expanded>max||compressed>max||![0,8].includes(method)||local+30>offset||view.getUint32(local,true)!==0x04034b50)return fail();
+  const start=local+30+view.getUint16(local+26,true)+view.getUint16(local+28,true);
+  if(start+compressed>offset)return fail();
+  const bytes=zip.slice(start,start+compressed);
+  if(method===0){if(bytes.length!==expanded)return fail();return bytes}
+  const reader=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const output=new Uint8Array(expanded);let used=0;
+  try{while(true){const part=await reader.read();if(part.done)break;if(used+part.value.length>expanded)return fail();output.set(part.value,used);used+=part.value.length}}finally{await reader.cancel().catch(()=>{})}
+  if(used!==expanded)return fail();return output;
+ }
+ throw Error('Expected '+name+' was not found in the download');
+}
+export async function parseShabdDownload(file:File){
+ if(file.size>5*1024*1024||file.size<22)throw Error('Upload a SHABD ZIP or DOCX under 5 MB');
+ const archive=new Uint8Array(await file.arrayBuffer());
+ const doc=file.name.toLowerCase().endsWith('.docx')?archive:await zipMember(archive,'story_details.docx',2*1024*1024);
+ const xml=new TextDecoder('utf-8',{fatal:true,ignoreBOM:false}).decode(await zipMember(doc,'word/document.xml',1024*1024));
+ if(/<!DOCTYPE|<!ENTITY/i.test(xml)||XMLValidator.validate(xml)!==true)throw Error('Invalid Word document XML');
+ const decode=(s:string)=>s.replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);/gi,m=>{const k=m.slice(1,-1);if(k[0]==='#'){const cp=k[1].toLowerCase()==='x'?parseInt(k.slice(2),16):Number(k.slice(1));return Number.isFinite(cp)&&cp>=0&&cp<=0x10ffff?String.fromCodePoint(cp):''}return ({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"} as Record<string,string>)[k]||m});
+ const paragraphs=[...xml.matchAll(/<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>/g)].map(p=>[...p[1].matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)].map(t=>decode(t[1])).join('').trim()).filter(Boolean);
+ const title=paragraphs.findIndex(p=>/^Title\s*:/i.test(p)),synopsis=paragraphs.findIndex(p=>/^Synopsis\s*:/i.test(p)),story=paragraphs.findIndex(p=>/^Story Line\s*:/i.test(p));
+ if(title<0||synopsis<=title||story<=synopsis)throw Error('SHABD Title, Synopsis and Story Line are required');
+ const headline=paragraphs.slice(title,synopsis).join(' ').replace(/^Title\s*:\s*/i,'').trim();
+ const summary=paragraphs.slice(synopsis,story).join(' ').replace(/^Synopsis\s*:\s*/i,'').trim();
+ const body=paragraphs.slice(story).join('\n\n').replace(/^Story Line\s*:\s*/i,'').trim();
+ if(!headline||!summary||body.length<80||headline.length>350||body.length>35000||!/\bSHABD\b/i.test(body))throw Error('Incomplete or oversized SHABD story');
+ // Preserve the original dateline as supplied; never manufacture a missing time or story URL.
+ return {headline,summary:summary.slice(0,600),body};
+}
+
 export async function adminView(env:Env,user:User,path:string,url:URL,categories:Category[]){const db=env.DB;let content:ReactNode;const section=path.split('/')[2]||'dashboard';const isAdmin=user.role==='administrator';const notice=url.searchParams.get('notice');
  if(section==='dashboard'){
  const [counts,feeds,failed]=await Promise.all([rows<{status:string;n:number}>(db,'SELECT status,count(*) n FROM articles GROUP BY status'),rows<Source>(db,'SELECT * FROM rss_sources ORDER BY last_attempt DESC'),one<{n:number}>(db,"SELECT count(*) n FROM articles WHERE status='published' AND published_at>=?",cutoff(24))]);
@@ -23,7 +72,7 @@ export async function adminView(env:Env,user:User,path:string,url:URL,categories
  const media=await rows<{id:number;alt:string}>(db,'SELECT id,alt FROM media ORDER BY id DESC');
  const tags=a?await rows<{tag:string}>(db,'SELECT tag FROM article_tags WHERE article_id=?',a.id):[];
  const list=await rows<Article>(db,selectArticle+' ORDER BY a.updated_at DESC LIMIT 60');
- content=<><div className="admin-panel"><h2>{a?'Edit article':'Create article'}</h2>{!authors.length&&<p className="notice">Add a real author in Authors before publishing.</p>}<Form action="save-article"><input type="hidden" name="id" value={a?.id||0}/><label>Headline<input name="headline" required maxLength={350} defaultValue={a?.headline}/></label><label>Slug (optional, Telugu supported; fixed after first publication)<input name="slug" defaultValue={a?.slug}/></label><label>Category<CategorySelect categories={categories} value={a?.category}/></label><label>Summary<textarea name="summary" required maxLength={600} defaultValue={a?.summary}/></label><label>Original Telugu reporting (plain text; blank lines separate paragraphs)<textarea name="body" rows={12} maxLength={35000} defaultValue={a?.body}/></label><label>Author<select name="author_id" defaultValue={a?.author_id||''}><option value="">Select real author</option>{authors.map(au=><option key={au.id} value={au.id}>{au.name}</option>)}</select></label><label>Licensed featured media<select name="media_id" defaultValue={a?.media_id||''}><option value="">No image</option>{media.map(m=><option key={m.id} value={m.id}>{m.alt}</option>)}</select></label><label>Source publisher<input name="publisher" defaultValue={source?.publisher}/></label><label>Source URL<input type="url" name="source_url" defaultValue={source?.url}/></label><label>Source publication time (ISO 8601, include timezone)<input name="source_date" defaultValue={source?.original_published}/></label><label>Tags (comma separated)<input name="tags" defaultValue={tags.map(t=>t.tag).join(', ')}/></label><label>SEO title<input name="seo_title" maxLength={120} defaultValue={a?.seo_title}/></label><label>SEO description<textarea name="seo_description" maxLength={240} defaultValue={a?.seo_description}/></label><label className="check"><input type="checkbox" name="featured" defaultChecked={!!a?.featured}/>Feature on homepage</label><label className="check"><input type="checkbox" name="ai_assisted" defaultChecked={!!a?.ai_assisted}/>AI assisted draft (human review required)</label><label className="check"><input type="checkbox" name="breaking" defaultChecked={false}/>Mark as breaking for one hour if published within previous 24 hours</label><label>Editorial action<select name="decision" defaultValue="draft"><option value="draft">Save draft</option><option value="review">Submit for review</option>{isAdmin&&<option value="published">Approve & publish (verified)</option>}{isAdmin&&<option value="unpublished">Unpublish</option>}{isAdmin&&<option value="rejected">Reject</option>}</select></label><label className="check"><input type="checkbox" name="verified"/> I have checked facts, rights, sources, dates, and originality (required for publication)</label><button className="button">Save article</button></Form></div><div className="admin-panel"><h2>Articles</h2><table className="admin-table"><thead><tr><th>Headline</th><th>Status</th><th>Action</th></tr></thead><tbody>{list.map(x=><tr key={x.id}><td>{x.headline}</td><td>{x.status}</td><td><a href={'/admin/news?edit='+x.id} target="_blank" rel="noopener noreferrer">Edit</a>{x.status==='published'&&<> · <a href={articlePath(x)} target="_blank" rel="noopener noreferrer">View</a></>}{isAdmin&&<Submit action="unpublish" id={x.id}>Unpublish</Submit>}</td></tr>)}</tbody></table></div></>
+ content=<>{!a&&<div className="admin-panel"><h2>PB-SHABD వార్త దిగుమతి</h2><p>SHABD నుంచి డౌన్‌లోడ్ చేసిన ZIP లేదా DOCX ఫైల్ ఎంచుకోండి. వార్త ప్రైవేట్ డ్రాఫ్ట్‌గా మాత్రమే సేవ్ అవుతుంది.</p><Form action="import-shabd" multipart><label>News ZIP / DOCX<input type="file" name="story_file" accept=".zip,.docx" required/></label><label>Category<CategorySelect categories={categories} value="andhra-pradesh"/></label><label className="check"><input type="checkbox" name="confirmed" required/> ఈ వార్తను ఉపయోగించడానికి నాకు అనుమతి ఉంది.</label><button className="button">Import SHABD draft</button></Form></div>}<div className="admin-panel"><h2>{a?'Edit article':'Create article'}</h2>{!authors.length&&<p className="notice">Add a real author in Authors before publishing.</p>}<Form action="save-article"><input type="hidden" name="id" value={a?.id||0}/><label>Headline<input name="headline" required maxLength={350} defaultValue={a?.headline}/></label><label>Slug (optional, Telugu supported; fixed after first publication)<input name="slug" defaultValue={a?.slug}/></label><label>Category<CategorySelect categories={categories} value={a?.category}/></label><label>Summary<textarea name="summary" required maxLength={600} defaultValue={a?.summary}/></label><label>Original Telugu reporting (plain text; blank lines separate paragraphs)<textarea name="body" rows={12} maxLength={35000} defaultValue={a?.body}/></label><label>Author<select name="author_id" defaultValue={a?.author_id||''}><option value="">Select real author</option>{authors.map(au=><option key={au.id} value={au.id}>{au.name}</option>)}</select></label><label>Licensed featured media<select name="media_id" defaultValue={a?.media_id||''}><option value="">No image</option>{media.map(m=><option key={m.id} value={m.id}>{m.alt}</option>)}</select></label><label>Source publisher<input name="publisher" defaultValue={source?.publisher}/></label><label>Source URL<input type="url" name="source_url" defaultValue={source?.url}/></label><label>Source publication time (ISO 8601, include timezone)<input name="source_date" defaultValue={source?.original_published}/></label><label>Tags (comma separated)<input name="tags" defaultValue={tags.map(t=>t.tag).join(', ')}/></label><label>SEO title<input name="seo_title" maxLength={120} defaultValue={a?.seo_title}/></label><label>SEO description<textarea name="seo_description" maxLength={240} defaultValue={a?.seo_description}/></label><label className="check"><input type="checkbox" name="featured" defaultChecked={!!a?.featured}/>Feature on homepage</label><label className="check"><input type="checkbox" name="ai_assisted" defaultChecked={!!a?.ai_assisted}/>AI assisted draft (human review required)</label><label className="check"><input type="checkbox" name="breaking" defaultChecked={false}/>Mark as breaking for one hour if published within previous 24 hours</label><label>Editorial action<select name="decision" defaultValue="draft"><option value="draft">Save draft</option><option value="review">Submit for review</option>{isAdmin&&<option value="published">Approve & publish (verified)</option>}{isAdmin&&<option value="unpublished">Unpublish</option>}{isAdmin&&<option value="rejected">Reject</option>}</select></label><label className="check"><input type="checkbox" name="verified"/> I have checked facts, rights, sources, dates, and originality (required for publication)</label><button className="button">Save article</button></Form></div><div className="admin-panel"><h2>Articles</h2><table className="admin-table"><thead><tr><th>Headline</th><th>Status</th><th>Action</th></tr></thead><tbody>{list.map(x=><tr key={x.id}><td>{x.headline}</td><td>{x.status}</td><td><a href={'/admin/news?edit='+x.id} target="_blank" rel="noopener noreferrer">Edit</a>{x.status==='published'&&<> · <a href={articlePath(x)} target="_blank" rel="noopener noreferrer">View</a></>}{isAdmin&&<Submit action="unpublish" id={x.id}>Unpublish</Submit>}</td></tr>)}</tbody></table></div></>
  }else if(section==='sources'){
  const sources=await rows<Source>(db,'SELECT * FROM rss_sources ORDER BY id');
  const edit=Number(url.searchParams.get('edit'));const s=sources.find(x=>x.id===edit);
@@ -52,7 +101,20 @@ export async function adminView(env:Env,user:User,path:string,url:URL,categories
  return <div className="admin-layout"><nav className="admin-nav">{menu.map(m=><a href={'/admin/'+m} key={m} target="_blank" rel="noopener noreferrer">{m[0].toUpperCase()+m.slice(1)}</a>)}<Submit action="logout">Sign out</Submit></nav><div className="admin-content"><p className="muted">{user.email} · {user.role}</p><h1>{section[0].toUpperCase()+section.slice(1)}</h1>{notice&&<p className="notice">{notice}</p>}{content}</div></div>
 }
 export async function adminAction(env:Env,user:User,data:FormData){const db=env.DB,action=f(data,'action'),isAdmin=user.role==='administrator';const adminOnly=['save-source','run-feeds','save-author','save-category','redirect','advertisement','social','unpublish'];if(adminOnly.includes(action)&&!isAdmin)return new Response('Forbidden',{status:403});let target='/admin/dashboard',detail='';
- if(action==='save-article'){
+ if(action==='import-shabd'){
+ const file=data.get('story_file') as unknown as File,category=f(data,'category');
+ if(!(file instanceof File)||!flag(data,'confirmed')||!await one(db,'SELECT slug FROM categories WHERE slug=?',category))throw Error('Select a SHABD file, category and confirm usage rights');
+ const story=await parseShabdDownload(file),publisher='Prasar Bharati SHABD (source portal)',url='https://shabd.prasarbharati.org/stories';
+ const duplicate=await one<{id:number}>(db,"SELECT a.id FROM articles a JOIN article_sources s ON s.article_id=a.id WHERE a.headline=? AND s.publisher=? LIMIT 1",story.headline,publisher);
+ if(duplicate)return redirect('/admin/news?edit='+duplicate.id+'&notice='+encodeURIComponent('This SHABD headline has already been imported.'));
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(story.headline))),b=>b.toString(16).padStart(2,'0')).join('').slice(0,16);
+ const slug=(slugify(story.headline).slice(0,100)||'shabd')+'-'+hash;
+ const now=iso();
+ await db.batch([db.prepare("INSERT INTO articles(category,slug,headline,summary,body,status,updated_at) VALUES(?,?,?,?,?,'draft',?)").bind(category,slug,story.headline,story.summary,story.body,now),db.prepare('INSERT INTO article_sources(article_id,publisher,url,original_published) SELECT id,?,?,NULL FROM articles WHERE category=? AND slug=?').bind(publisher,url,category,slug)]);
+ const created=await one<{id:number}>(db,'SELECT id FROM articles WHERE category=? AND slug=?',category,slug);
+ if(!created)throw Error('Draft could not be located');
+ target='/admin/news?edit='+created.id+'&notice='+encodeURIComponent('SHABD draft imported. Review rights and original dateline; select an accurate author/credit before publishing.');detail=String(created.id);
+ }else if(action==='save-article'){
  const existing=id(data)?await one<Article>(db,'SELECT * FROM articles WHERE id=?',id(data)):null;
  const headline=f(data,'headline',350),summary=f(data,'summary',600),body=f(data,'body',35000),category=existing?.published_at?existing.category:f(data,'category'),slug=existing?.published_at?existing.slug:slugify(f(data,'slug')||headline),author=id(data,'author_id')||null,media=id(data,'media_id')||null,decision=f(data,'decision'),publisher=f(data,'publisher',180),url=safeUrl(f(data,'source_url',2000)),rawDate=f(data,'source_date',100);
  if(!headline||!summary||!slug||!['draft','review','published','rejected','unpublished'].includes(decision))throw Error('Headline, summary, valid slug and editorial action required');
@@ -60,6 +122,7 @@ export async function adminAction(env:Env,user:User,data:FormData){const db=env.
  if(existing?.status==='published'&&!isAdmin)throw Error('Published articles can only be revised by administrator');
  if(decision==='published'&&(!author||body.length<80||headline.startsWith('[DRAFT')||!flag(data,'verified')||(existing?.ai_assisted&&!url)||(flag(data,'ai_assisted')&&!url)))throw Error('Publication requires real author, original body, fact/rights verification, and AI source when applicable.');
  if(f(data,'source_url')&&(!url||!publisher))throw Error('Source must be a valid public HTTPS URL and publisher');
+ if(flag(data,'breaking')&&publisher.startsWith('Prasar Bharati SHABD')&&!rawDate)throw Error('SHABD breaking news requires a verified original publication timestamp');
  if(rawDate&&!Number.isFinite(Date.parse(rawDate)))throw Error('Invalid source publication date');
  if(decision==='published'&&!await one(db,'SELECT id FROM authors WHERE id=? AND active=1',author))throw Error('Active author required');
  const now=iso(),published=existing?.published_at||(decision==='published'?now:null),breaking=flag(data,'breaking')&&decision==='published'&&published&&Date.parse(published)>Date.now()-86400000?new Date(Date.now()+3600000).toISOString():null;
